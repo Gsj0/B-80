@@ -69,10 +69,14 @@
     }
 
     .page {
-      width: min(100% - 28px, 1050px);
-      margin: auto;
-      padding: 28px 0 24px;
-    }
+  width: min(100% - 28px, 1050px);
+  margin: auto;
+  padding: 28px 0 24px;
+
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
 
     /* Header */
     .topbar {
@@ -558,13 +562,15 @@
     }
 
     /* Footer */
-    .footer {
-      text-align: center;
-      padding: 25px 10px 0;
-      color: #52708b;
-      font-size: 12px;
-      letter-spacing: 0.5px;
-    }
+.footer {
+  text-align: center;
+  padding: 25px 10px 0;
+  color: #52708b;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+
+  margin-top: auto;
+}
 
     .creator-link {
       color: #bceeff;
@@ -1163,4 +1169,3 @@
   </script>
 </body>
 </html>
-```
