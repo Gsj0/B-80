@@ -1,311 +1,302 @@
-```html
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ar" dir="rtl">
 <head>
-  
-  <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#f9f9f9">
-  
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bab 3omara | Smart Control</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>عمارة 80 | Smart Access</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Orbitron:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-database-compat.js"></script>
 
   <style>
     :root {
-      --bg: #080b12;
-      --panel: #111824;
-      --cyan: #55e6ff;
-      --blue: #477bff;
-      --text: #f3f7ff;
-      --muted: #7e8ca5;
-      --green: #5cffbd;
+      --bg: #030914;
+      --panel: rgba(7, 19, 37, 0.88);
+      --cyan: #00d9ff;
+      --blue: #087cff;
+      --text: #eaf7ff;
+      --muted: #7d9ab7;
+      --green: #00f5a0;
+      --border: rgba(0, 196, 255, 0.28);
     }
 
     * {
       box-sizing: border-box;
+      margin: 0;
+      padding: 0;
     }
 
     body {
-      margin: 0;
       min-height: 100vh;
-      font-family: Arial, sans-serif;
       color: var(--text);
       background:
-        radial-gradient(ellipse at 50% 30%,
-          #17263c 0%, #0b111d 42%, var(--bg) 78%);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
+        radial-gradient(ellipse at 50% 45%, rgba(0, 91, 180, 0.17), transparent 55%),
+        linear-gradient(180deg, #020712, #061326 65%, #020712);
+      font-family: "Cairo", sans-serif;
       overflow-x: hidden;
     }
 
-    body::before {
-      content: "";
+    /* Background grid */
+    .background-grid {
       position: fixed;
       inset: 0;
       pointer-events: none;
-      opacity: .16;
+      z-index: -2;
+      opacity: 0.28;
       background-image:
-        linear-gradient(rgba(100,180,255,.08) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(100,180,255,.08) 1px, transparent 1px);
-      background-size: 40px 40px;
-      mask-image: linear-gradient(to bottom, black, transparent 85%);
+        linear-gradient(rgba(0, 174, 255, 0.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 174, 255, 0.08) 1px, transparent 1px);
+      background-size: 42px 42px;
+      mask-image: linear-gradient(to bottom, transparent, black 15%, black 85%, transparent);
+    }
+
+    .ambient-glow {
+      position: fixed;
+      width: 500px;
+      height: 500px;
+      border-radius: 50%;
+      background: rgba(0, 140, 255, 0.09);
+      filter: blur(100px);
+      top: 20%;
+      left: 50%;
+      transform: translateX(-50%);
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    .page {
+      width: min(100% - 28px, 1050px);
+      margin: auto;
+      padding: 28px 0 24px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 15px;
+      margin-bottom: 25px;
     }
 
     .brand {
-      text-align: center;
-      margin-bottom: 30px;
-      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 13px;
     }
 
     .brand-icon {
       width: 48px;
       height: 48px;
-      margin: 0 auto 15px;
       display: grid;
       place-items: center;
-      border: 1px solid rgba(85,230,255,.4);
-      border-radius: 16px;
+      border: 1px solid rgba(0, 217, 255, 0.45);
+      border-radius: 15px;
+      background: rgba(0, 174, 255, 0.08);
+      box-shadow: 0 0 25px rgba(0, 174, 255, 0.12);
+    }
+
+    .brand-icon svg {
+      width: 26px;
       color: var(--cyan);
-      background: rgba(85,230,255,.07);
-      box-shadow: 0 0 30px rgba(85,230,255,.08);
-      font-size: 24px;
     }
 
-    .brand h1 {
-      font-size: 13px;
-      letter-spacing: 5px;
-      text-transform: uppercase;
-      margin: 0;
-      font-weight: 700;
+    .brand-name {
+      font-family: "Orbitron", sans-serif;
+      font-size: 18px;
+      letter-spacing: 1px;
+      color: #f0fbff;
     }
 
-    .brand p {
+    .brand-subtitle {
       color: var(--muted);
       font-size: 11px;
-      letter-spacing: 3px;
-      margin-top: 10px;
-    }
-
-    .panel {
-      width: 100%;
-      max-width: 410px;
-      position: relative;
-      background: linear-gradient(
-        145deg,
-        rgba(22,33,49,.96),
-        rgba(12,18,29,.98)
-      );
-      border: 1px solid rgba(145,180,230,.15);
-      border-radius: 28px;
-      padding: 30px 26px;
-      box-shadow:
-        0 30px 90px rgba(0,0,0,.4),
-        inset 0 1px rgba(255,255,255,.04);
-    }
-
-    #dashboard {
-      display: none;
-    }
-
-    .eyebrow {
-      font-size: 10px;
-      letter-spacing: 3px;
-      text-transform: uppercase;
-      color: var(--cyan);
-      margin-bottom: 12px;
-    }
-
-    .panel h2 {
-      font-size: 27px;
-      letter-spacing: -.7px;
-      margin: 0 0 9px;
-    }
-
-    .subtitle {
-      font-size: 13px;
-      line-height: 1.7;
-      color: var(--muted);
-      margin: 0 0 25px;
-    }
-
-    .field {
-      margin-bottom: 16px;
-    }
-
-    .field label {
-      display: block;
-      font-size: 11px;
-      color: #a8b6cb;
-      margin-bottom: 8px;
-    }
-
-    .field input {
-      width: 100%;
-      padding: 14px;
-      border: 1px solid #273448;
-      border-radius: 12px;
-      background: #0a101b;
-      color: white;
-      outline: none;
-      font-size: 14px;
-    }
-
-    .field input:focus {
-      border-color: var(--cyan);
-      box-shadow: 0 0 0 3px rgba(85,230,255,.08);
-    }
-
-    .primary-btn {
-      width: 100%;
-      padding: 15px;
-      margin-top: 8px;
-      border: 0;
-      border-radius: 12px;
-      color: #07111d;
-      font-size: 13px;
-      font-weight: 800;
       letter-spacing: 1.5px;
-      background: linear-gradient(100deg, var(--cyan), #8bb8ff);
-      cursor: pointer;
-      transition: .2s;
+      margin-top: 3px;
     }
 
-    .primary-btn:hover {
-      filter: brightness(1.1);
-      transform: translateY(-1px);
-    }
-
-    .primary-btn:disabled {
-      opacity: .5;
-      cursor: wait;
-      transform: none;
-    }
-
-    .topline {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 28px;
-      gap: 10px;
-    }
-
-    .device-tag {
-      color: var(--cyan);
-      font-size: 10px;
-      letter-spacing: 2px;
-      text-transform: uppercase;
-    }
-
-    .connection {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      font-size: 10px;
-      color: var(--muted);
-    }
-
-    .dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: #64748b;
-    }
-
-    .dot.online {
-      background: var(--green);
-      box-shadow: 0 0 12px rgba(92,255,189,.65);
-    }
-
-    .device-title {
-      text-align: center;
-      margin-bottom: 24px;
-    }
-
-    .device-title h2 {
-      font-size: 29px;
-      margin-bottom: 8px;
-    }
-
-    .device-title p {
-      margin: 0;
-      color: var(--muted);
-      font-size: 12px;
-    }
-
-    .status-pill {
-      width: fit-content;
-      margin: 0 auto;
+    .system-status {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 9px 15px;
-      border: 1px solid #29364a;
+      border: 1px solid rgba(0, 245, 160, 0.2);
+      background: rgba(0, 245, 160, 0.06);
+      color: #8bffcf;
+      padding: 8px 13px;
       border-radius: 30px;
-      background: rgba(4,9,17,.5);
-      color: #9aa8bd;
-      font-size: 10px;
-      letter-spacing: 2px;
+      font-size: 12px;
+      white-space: nowrap;
     }
 
-    .status-pill.active {
-      color: var(--green);
-      border-color: rgba(92,255,189,.3);
-    }
-
-    .status-pill.active .dot {
+    .status-dot {
+      width: 7px;
+      height: 7px;
       background: var(--green);
+      border-radius: 50%;
       box-shadow: 0 0 12px var(--green);
     }
 
-    .orb-area {
-      height: 235px;
+    .system-status.offline {
+      color: #ff9aab;
+      border-color: rgba(255, 70, 100, 0.25);
+      background: rgba(255, 70, 100, 0.06);
+    }
+
+    .system-status.offline .status-dot {
+      background: #ff496b;
+      box-shadow: 0 0 12px #ff496b;
+    }
+
+    /* Main panel */
+    .control-panel {
+      position: relative;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      background:
+        linear-gradient(145deg, rgba(10, 29, 53, 0.93), rgba(3, 12, 26, 0.96));
+      box-shadow:
+        0 0 55px rgba(0, 119, 255, 0.08),
+        inset 0 0 45px rgba(0, 119, 255, 0.035);
+    }
+
+    .control-panel::before,
+    .control-panel::after {
+      content: "";
+      position: absolute;
+      width: 100px;
+      height: 2px;
+      background: var(--cyan);
+      box-shadow: 0 0 18px var(--cyan);
+      opacity: 0.8;
+    }
+
+    .control-panel::before {
+      top: 0;
+      right: 45px;
+    }
+
+    .control-panel::after {
+      bottom: 0;
+      left: 45px;
+    }
+
+    .panel-heading {
+      padding: 25px 28px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 15px;
+      border-bottom: 1px solid rgba(0, 196, 255, 0.12);
+    }
+
+    .building-title {
+      font-size: clamp(23px, 4vw, 34px);
+      font-weight: 800;
+      color: #f4fbff;
+      text-shadow: 0 0 22px rgba(0, 217, 255, 0.15);
+    }
+
+    .building-subtitle {
+      font-family: "Orbitron", sans-serif;
+      color: #6da6c9;
+      font-size: 10px;
+      letter-spacing: 2.5px;
+      margin-top: 5px;
+      direction: ltr;
+      text-align: right;
+    }
+
+    .building-mark {
+      width: 55px;
+      height: 55px;
       display: grid;
       place-items: center;
+      border-radius: 17px;
+      border: 1px solid rgba(0, 217, 255, 0.3);
+      background: rgba(0, 217, 255, 0.06);
+      color: var(--cyan);
+    }
+
+    .building-mark svg {
+      width: 29px;
+      height: 29px;
+    }
+
+    /* Door control */
+    .door-section {
+      padding: 38px 20px 25px;
+      text-align: center;
+    }
+
+    .door-label {
+      font-family: "Orbitron", sans-serif;
+      font-size: 11px;
+      letter-spacing: 4px;
+      color: #7faac7;
+      direction: ltr;
+    }
+
+    .door-stage {
+      width: 310px;
+      height: 310px;
+      max-width: 100%;
+      margin: 12px auto 0;
       position: relative;
-      margin: 10px 0 20px;
+      display: grid;
+      place-items: center;
     }
 
     .orbit {
       position: absolute;
-      width: 208px;
-      height: 208px;
       border-radius: 50%;
-      border: 1px solid rgba(85,230,255,.10);
+      border: 1px solid rgba(0, 183, 255, 0.17);
+      inset: 12px;
+    }
+
+    .orbit.one {
+      border-style: dashed;
+      animation: rotate 24s linear infinite;
+    }
+
+    .orbit.two {
+      inset: 35px;
+      border-color: rgba(0, 217, 255, 0.22);
+      animation: rotateReverse 18s linear infinite;
+    }
+
+    .orbit.three {
+      inset: 58px;
+      border: 2px solid rgba(0, 183, 255, 0.1);
+      box-shadow: 0 0 35px rgba(0, 183, 255, 0.08);
     }
 
     .orbit::before {
       content: "";
       position: absolute;
-      inset: 13px;
-      border: 1px dashed rgba(85,230,255,.15);
-      border-radius: 50%;
-    }
-
-    .orbit::after {
-      content: "";
-      position: absolute;
-      width: 6px;
-      height: 6px;
-      top: 27px;
-      right: 23px;
+      width: 8px;
+      height: 8px;
+      top: 18%;
+      left: 10%;
       border-radius: 50%;
       background: var(--cyan);
-      box-shadow: 0 0 12px var(--cyan);
+      box-shadow: 0 0 15px var(--cyan);
     }
 
-    .power-btn {
+    .door-button {
       position: relative;
-      width: 142px;
-      height: 142px;
+      z-index: 2;
+      width: 176px;
+      height: 176px;
       border-radius: 50%;
-      border: 1px solid rgba(85,230,255,.5);
+      border: 1px solid rgba(0, 217, 255, 0.75);
       background:
-        radial-gradient(circle at 35% 25%,
-          #263d5b 0%, #132238 48%, #0b1423 100%);
-      color: var(--cyan);
+        radial-gradient(circle at 35% 25%, #173e68, #07182d 58%, #030b17);
+      color: #dffaff;
       cursor: pointer;
       display: flex;
       flex-direction: column;
@@ -313,449 +304,863 @@
       justify-content: center;
       gap: 10px;
       box-shadow:
-        0 0 0 9px rgba(85,230,255,.025),
-        0 0 35px rgba(47,158,255,.13),
-        inset 0 0 25px rgba(85,230,255,.05);
-      transition: transform .2s, box-shadow .3s;
+        0 0 0 9px rgba(0, 183, 255, 0.045),
+        0 0 0 18px rgba(0, 183, 255, 0.025),
+        0 0 35px rgba(0, 183, 255, 0.2),
+        inset 0 0 25px rgba(0, 183, 255, 0.12);
+      transition: transform 0.25s ease, box-shadow 0.3s ease;
       -webkit-tap-highlight-color: transparent;
     }
 
-    .power-btn:hover {
-      transform: scale(1.035);
+    .door-button:hover:not(:disabled) {
+      transform: scale(1.045);
       box-shadow:
-        0 0 0 10px rgba(85,230,255,.04),
-        0 0 45px rgba(47,158,255,.22);
+        0 0 0 9px rgba(0, 183, 255, 0.08),
+        0 0 0 18px rgba(0, 183, 255, 0.04),
+        0 0 55px rgba(0, 183, 255, 0.35),
+        inset 0 0 30px rgba(0, 183, 255, 0.2);
     }
 
-    .power-btn:active {
-      transform: scale(.96);
+    .door-button:active:not(:disabled) {
+      transform: scale(0.97);
     }
 
-    .power-btn:disabled {
-      cursor: wait;
-      opacity: .65;
+    .door-button:disabled {
+      cursor: not-allowed;
+      opacity: 0.65;
     }
 
-    .power-btn svg {
-      width: 42px;
-      height: 42px;
-      stroke: currentColor;
-      stroke-width: 1.7;
-      fill: none;
-      stroke-linecap: round;
-      stroke-linejoin: round;
+    .door-icon {
+      width: 56px;
+      height: 56px;
+      color: var(--cyan);
+      filter: drop-shadow(0 0 12px rgba(0, 217, 255, 0.5));
     }
 
-    .power-btn span {
-      font-size: 10px;
+    .button-text {
+      font-family: "Orbitron", sans-serif;
+      font-size: 18px;
+      font-weight: 700;
       letter-spacing: 3px;
-      font-weight: bold;
     }
 
-    .power-btn.pulsing {
+    .door-button.opening {
+      animation: buttonPulse 0.8s ease-in-out infinite alternate;
+      border-color: #8affdb;
+    }
+
+    .door-button.opening .door-icon {
       color: var(--green);
-      border-color: var(--green);
-      box-shadow:
-        0 0 0 10px rgba(92,255,189,.05),
-        0 0 50px rgba(92,255,189,.25),
-        inset 0 0 35px rgba(92,255,189,.10);
-      animation: glow .8s ease-in-out infinite alternate;
+      filter: drop-shadow(0 0 18px rgba(0, 245, 160, 0.8));
     }
 
-    @keyframes glow {
-      from { transform: scale(1); }
-      to { transform: scale(1.035); }
+    .door-button.opening .button-text {
+      color: var(--green);
     }
 
-    .instruction {
-      text-align: center;
-      color: #9aa8bd;
-      font-size: 12px;
-      line-height: 1.8;
-      margin: 0 auto 24px;
-      max-width: 250px;
+    .door-stage.opening .orbit.two {
+      border-color: rgba(0, 245, 160, 0.45);
+      box-shadow: 0 0 25px rgba(0, 245, 160, 0.12);
     }
 
-    .divider {
-      height: 1px;
-      background: linear-gradient(
-        90deg, transparent, #29364a, transparent
-      );
-      margin: 22px 0;
+    .door-stage.opening::after {
+      content: "";
+      position: absolute;
+      inset: 40px;
+      border-radius: 50%;
+      border: 2px solid rgba(0, 245, 160, 0.8);
+      animation: ripple 1s ease-out infinite;
     }
 
-    .info-row {
+    .door-state {
+      margin-top: 3px;
+      font-family: "Orbitron", sans-serif;
+      font-size: 13px;
+      letter-spacing: 3px;
+      color: var(--cyan);
+      direction: ltr;
+    }
+
+    .door-state.opening {
+      color: var(--green);
+      text-shadow: 0 0 18px rgba(0, 245, 160, 0.5);
+    }
+
+    /* Info strip */
+    .info-strip {
+      width: min(100%, 650px);
+      margin: 20px auto 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border: 1px solid rgba(0, 183, 255, 0.22);
+      border-radius: 17px;
+      background: rgba(0, 11, 25, 0.65);
+      overflow: hidden;
+    }
+
+    .info-item {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 16px 12px;
+      min-width: 0;
+    }
+
+    .info-item + .info-item {
+      border-right: 1px solid rgba(0, 183, 255, 0.18);
+    }
+
+    .info-icon {
+      width: 22px;
+      height: 22px;
+      color: var(--cyan);
+      flex-shrink: 0;
+    }
+
+    .info-label {
+      color: #6f95b2;
+      font-size: 10px;
+      margin-bottom: 2px;
+    }
+
+    .info-value {
+      color: #e3f5ff;
+      font-family: "Orbitron", sans-serif;
+      font-size: 13px;
+      direction: ltr;
+      text-align: right;
+    }
+
+    .panel-bottom {
+      padding: 0 28px 25px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
+      gap: 15px;
+      color: #547c9c;
       font-size: 11px;
-      margin: 14px 0;
     }
 
-    .info-row span:first-child {
-      color: var(--muted);
-    }
-
-    .info-row span:last-child {
-      color: #dce6f5;
-    }
-
-    .logout-btn {
-      width: 100%;
-      margin-top: 18px;
-      padding: 12px;
-      border: 1px solid #29364a;
-      border-radius: 11px;
-      background: transparent;
-      color: #9aa8bd;
-      font-size: 11px;
-      letter-spacing: 1px;
+    .logout-button {
+      border: 1px solid rgba(126, 173, 218, 0.25);
+      background: rgba(72, 117, 168, 0.08);
+      color: #a7c7e5;
+      padding: 8px 16px;
+      border-radius: 30px;
       cursor: pointer;
-      transition: .2s;
-    }
-
-    .logout-btn:hover {
-      color: white;
-      border-color: #64748b;
-    }
-
-    #message {
-      text-align: center;
+      font-family: inherit;
       font-size: 12px;
-      line-height: 1.6;
-      color: #ffb8b8;
-      margin-top: 15px;
-      overflow-wrap: anywhere;
+      transition: 0.2s;
     }
 
-    footer {
-      margin-top: 25px;
-      color: #59677d;
-      font-size: 10px;
-      letter-spacing: 2px;
+    .logout-button:hover {
+      border-color: rgba(0, 217, 255, 0.5);
+      color: white;
+    }
+
+    /* Login screen */
+    .login-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: rgba(2, 7, 17, 0.88);
+      backdrop-filter: blur(14px);
+    }
+
+    .login-card {
+      width: min(100%, 420px);
+      padding: 35px 30px;
+      border: 1px solid rgba(0, 217, 255, 0.35);
+      border-radius: 25px;
+      background: linear-gradient(145deg, #0b1d35, #030b18);
+      box-shadow: 0 0 60px rgba(0, 125, 255, 0.15);
       text-align: center;
     }
 
-    @media (max-width: 420px) {
-      body { padding: 18px; }
-      .panel { padding: 25px 20px; }
-      .orb-area { height: 215px; }
-      .orbit { width: 190px; height: 190px; }
-      .power-btn { width: 132px; height: 132px; }
+    .login-logo {
+      width: 65px;
+      height: 65px;
+      margin: 0 auto 20px;
+      color: var(--cyan);
+      filter: drop-shadow(0 0 15px rgba(0, 217, 255, 0.4));
+    }
+
+    .login-title {
+      font-size: 25px;
+      font-weight: 800;
+    }
+
+    .login-subtitle {
+      color: #7ba6c8;
+      font-size: 12px;
+      margin: 5px 0 25px;
+    }
+
+    .login-input {
+      width: 100%;
+      margin-bottom: 13px;
+      padding: 14px 16px;
+      border: 1px solid rgba(0, 183, 255, 0.3);
+      border-radius: 13px;
+      background: rgba(0, 7, 18, 0.7);
+      color: white;
+      outline: none;
+      font-family: inherit;
+      font-size: 14px;
+      direction: ltr;
+      text-align: left;
+      transition: border 0.2s, box-shadow 0.2s;
+    }
+
+    .login-input:focus {
+      border-color: var(--cyan);
+      box-shadow: 0 0 18px rgba(0, 183, 255, 0.12);
+    }
+
+    .login-input::placeholder {
+      color: #64809b;
+    }
+
+    .login-button {
+      width: 100%;
+      padding: 14px;
+      margin-top: 8px;
+      border: 1px solid #00d9ff;
+      border-radius: 13px;
+      background: linear-gradient(100deg, #075cff, #00bfff);
+      color: white;
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 0 25px rgba(0, 153, 255, 0.25);
+      transition: 0.2s;
+    }
+
+    .login-button:hover {
+      filter: brightness(1.12);
+      transform: translateY(-1px);
+    }
+
+    .login-error {
+      color: #ff8197;
+      font-size: 12px;
+      margin-top: 14px;
+      min-height: 20px;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* Footer */
+    .footer {
+      text-align: center;
+      padding: 25px 10px 0;
+      color: #52708b;
+      font-size: 12px;
+      letter-spacing: 0.5px;
+    }
+
+    .creator-link {
+      color: #bceeff;
+      text-decoration: none;
+      font-family: "Orbitron", sans-serif;
+      font-weight: 600;
+      letter-spacing: 1px;
+      padding-bottom: 3px;
+      border-bottom: 1px solid rgba(0, 217, 255, 0.45);
+      transition: color 0.25s, text-shadow 0.25s;
+    }
+
+    .creator-link:hover {
+      color: var(--cyan);
+      text-shadow: 0 0 15px rgba(0, 217, 255, 0.55);
+      border-color: var(--cyan);
+    }
+
+    /* Animations */
+    @keyframes rotate {
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes rotateReverse {
+      to { transform: rotate(-360deg); }
+    }
+
+    @keyframes ripple {
+      0% {
+        transform: scale(0.75);
+        opacity: 0.8;
+      }
+      100% {
+        transform: scale(1.25);
+        opacity: 0;
+      }
+    }
+
+    @keyframes buttonPulse {
+      from {
+        box-shadow:
+          0 0 0 9px rgba(0, 245, 160, 0.05),
+          0 0 0 18px rgba(0, 245, 160, 0.025),
+          0 0 35px rgba(0, 245, 160, 0.25),
+          inset 0 0 25px rgba(0, 245, 160, 0.12);
+      }
+      to {
+        box-shadow:
+          0 0 0 9px rgba(0, 245, 160, 0.12),
+          0 0 0 18px rgba(0, 245, 160, 0.05),
+          0 0 55px rgba(0, 245, 160, 0.5),
+          inset 0 0 35px rgba(0, 245, 160, 0.2);
+      }
+    }
+
+    @media (max-width: 600px) {
+      .page {
+        width: calc(100% - 20px);
+        padding-top: 18px;
+      }
+
+      .topbar {
+        margin-bottom: 17px;
+      }
+
+      .brand-icon {
+        width: 42px;
+        height: 42px;
+      }
+
+      .brand-name {
+        font-size: 14px;
+      }
+
+      .brand-subtitle {
+        font-size: 9px;
+      }
+
+      .system-status {
+        font-size: 10px;
+        padding: 7px 10px;
+      }
+
+      .panel-heading {
+        padding: 20px 17px;
+      }
+
+      .building-title {
+        font-size: 25px;
+      }
+
+      .building-mark {
+        width: 46px;
+        height: 46px;
+      }
+
+      .door-section {
+        padding: 30px 12px 20px;
+      }
+
+      .door-stage {
+        width: 270px;
+        height: 270px;
+      }
+
+      .door-button {
+        width: 154px;
+        height: 154px;
+      }
+
+      .door-icon {
+        width: 49px;
+        height: 49px;
+      }
+
+      .info-strip {
+        margin-top: 15px;
+      }
+
+      .info-item {
+        gap: 8px;
+        padding: 13px 7px;
+      }
+
+      .info-value {
+        font-size: 11px;
+      }
+
+      .info-label {
+        font-size: 9px;
+      }
+
+      .info-icon {
+        width: 19px;
+      }
+
+      .panel-bottom {
+        padding: 0 17px 20px;
+      }
+
+      .login-card {
+        padding: 30px 22px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
     }
   </style>
 </head>
 
 <body>
+  <div class="background-grid"></div>
+  <div class="ambient-glow"></div>
 
-  <div class="brand">
-    <div class="brand-icon">⌁</div>
-    <h1>Bab 3omara</h1>
-    <p>SMART CONTROL SYSTEM</p>
-  </div>
+  <!-- Login -->
+  <section class="login-screen" id="loginScreen">
+    <div class="login-card">
+      <svg class="login-logo" viewBox="0 0 64 64" fill="none">
+        <path d="M20 27V19C20 12.4 25.4 7 32 7S44 12.4 44 19V27"
+          stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+        <rect x="13" y="25" width="38" height="31" rx="7"
+          stroke="currentColor" stroke-width="4"/>
+        <circle cx="32" cy="39" r="4" fill="currentColor"/>
+        <path d="M32 43V48" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      </svg>
 
-  <!-- LOGIN -->
-  <section class="panel" id="loginForm">
-    <div class="eyebrow">Secure access</div>
-    <h2>Welcome back.</h2>
-    <p class="subtitle">
-      Sign in to access your smart relay control system.
-    </p>
+      <h1 class="login-title">عمارة 80</h1>
+      <p class="login-subtitle">SMART ACCESS SYSTEM</p>
 
-    <form id="loginFields">
-      <div class="field">
-        <label for="email">EMAIL ADDRESS</label>
+      <form id="loginForm">
         <input
+          class="login-input"
+          id="emailInput"
           type="email"
-          id="email"
-          placeholder="Enter your email"
+          placeholder="Enter Email"
           autocomplete="username"
           required
-        >
-      </div>
+        />
 
-      <div class="field">
-        <label for="password">PASSWORD</label>
         <input
+          class="login-input"
+          id="passwordInput"
           type="password"
-          id="password"
-          placeholder="Enter your password"
+          placeholder="Enter Password"
           autocomplete="current-password"
           required
-        >
-      </div>
+        />
 
-      <button class="primary-btn" id="loginBtn" type="submit">
-        SIGN IN
-      </button>
+        <button class="login-button" id="loginButton" type="submit">
+          LOGIN
+        </button>
 
-      <div id="loginMessage" role="status"></div>
-    </form>
+        <div class="login-error" id="loginError"></div>
+      </form>
+    </div>
   </section>
 
-  <!-- SINGLE RELAY DASHBOARD -->
-  <main class="panel" id="dashboard">
-    <div class="topline">
-      <span class="device-tag">DEVICE / 01</span>
-      <span class="connection">
-        <span class="dot" id="connectionDot"></span>
-        <span id="connectionText">CONNECTING</span>
-      </span>
-    </div>
+  <!-- Dashboard -->
+  <main class="page hidden" id="dashboard">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M3 10.5L12 3L21 10.5V21H3V10.5Z"
+              stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            <path d="M9 21V13H15V21"
+              stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+          </svg>
+        </div>
 
-    <div class="device-title">
-      <div class="eyebrow">Control interface</div>
-      <h2>Relay One</h2>
-      <p>Single-channel smart actuator</p>
-    </div>
+        <div>
+          <div class="brand-name">BAB 3OMARA</div>
+          <div class="brand-subtitle">SMART BUILDING</div>
+        </div>
+      </div>
 
-    <div class="status-pill" id="statusPill">
-      <span class="dot"></span>
-      <span id="statusText">WAITING FOR DEVICE</span>
-    </div>
+      <div class="system-status offline" id="systemStatus">
+        <span class="status-dot"></span>
+        <span id="systemStatusText">CONNECTING</span>
+      </div>
+    </header>
 
-    <div class="orb-area">
-      <div class="orbit"></div>
+    <section class="control-panel">
+      <div class="panel-heading">
+        <div>
+          <h1 class="building-title">عمارة 80</h1>
+          <div class="building-subtitle">SMART ACCESS CONTROL</div>
+        </div>
 
-      <button
-        class="power-btn"
-        id="activateBtn"
-        type="button"
-        aria-label="Activate relay for one second"
-        disabled
-      >
-        <svg viewBox="0 0 48 48" aria-hidden="true">
-          <path d="M24 5v19"></path>
-          <path d="M13 12.5a19 19 0 1 0 22 0"></path>
-        </svg>
-        <span id="buttonLabel">ACTIVATE</span>
-      </button>
-    </div>
+        <div class="building-mark">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M4 21V3H20V21"
+              stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+            <path d="M8 21V7H16V21"
+              stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+            <circle cx="13.5" cy="14" r="1" fill="currentColor"/>
+          </svg>
+        </div>
+      </div>
 
-    <p class="instruction" id="instruction">
-      Tap the power button to send a one-second activation pulse.
-    </p>
+      <div class="door-section">
+        <div class="door-label">MAIN ENTRANCE</div>
 
-    <div class="divider"></div>
+        <div class="door-stage" id="doorStage">
+          <div class="orbit one"></div>
+          <div class="orbit two"></div>
+          <div class="orbit three"></div>
 
-    <div class="info-row">
-      <span>CHANNEL</span>
-      <span>GPIO 23</span>
-    </div>
+          <button class="door-button" id="openButton" type="button" disabled>
+            <svg class="door-icon" viewBox="0 0 64 64" fill="none">
+              <!-- Door frame -->
+              <path d="M12 56V8H49V56"
+                stroke="currentColor" stroke-width="3"
+                stroke-linecap="round" stroke-linejoin="round"/>
 
-    <div class="info-row">
-      <span>ACTIVATION TIME</span>
-      <span>1 SECOND</span>
-    </div>
+              <!-- Door panel -->
+              <path id="doorPanel"
+                d="M18 13H43V51H18V13Z"
+                stroke="currentColor" stroke-width="3"
+                stroke-linejoin="round"/>
 
-    <div class="info-row">
-      <span>COMMAND STATUS</span>
-      <span id="commandStatus">STANDBY</span>
-    </div>
+              <!-- Door opening direction -->
+              <path d="M27 32H39M34 27L39 32L34 37"
+                stroke="currentColor" stroke-width="3"
+                stroke-linecap="round" stroke-linejoin="round"/>
 
-    <button class="logout-btn" id="logoutBtn" type="button">
-      SIGN OUT ↗
-    </button>
+              <circle cx="23" cy="32" r="1.8" fill="currentColor"/>
+            </svg>
 
-    <div id="message" role="status"></div>
+            <span class="button-text" id="buttonText">OPEN</span>
+          </button>
+        </div>
+
+        <div class="door-state" id="doorState">READY</div>
+
+        <div class="info-strip">
+          <div class="info-item">
+            <svg class="info-icon" viewBox="0 0 24 24" fill="none">
+              <path d="M13 2L4 14H11L10 22L20 9H13L13 2Z"
+                stroke="currentColor" stroke-width="1.8"
+                stroke-linejoin="round"/>
+            </svg>
+
+            <div>
+              <div class="info-label">RESPONSE TIME</div>
+              <div class="info-value" id="responseTime">-- ms</div>
+            </div>
+          </div>
+
+          <div class="info-item">
+            <svg class="info-icon" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="9"
+                stroke="currentColor" stroke-width="1.8"/>
+              <path d="M12 7V12L16 14"
+                stroke="currentColor" stroke-width="1.8"
+                stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+
+            <div>
+              <div class="info-label">LAST COMMAND</div>
+              <div class="info-value" id="lastCommand">--:--:--</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-bottom">
+        <span id="connectionDetail">Firebase connection</span>
+        <button class="logout-button" id="logoutButton" type="button">
+          LOGOUT ↗
+        </button>
+      </div>
+    </section>
+
+    <footer class="footer">
+      Crafted with care by
+      <a class="creator-link" href="#" target="_blank" rel="noopener">Usif</a>
+    </footer>
   </main>
 
-  <footer>
-    BAB 3OMARA · SMART LIVING
-  </footer>
-
-  <!-- Firebase SDK -->
-  <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-database-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-auth-compat.js"></script>
-
   <script>
-    // Firebase project configuration
-   const firebaseConfig = {
-  apiKey: "AIzaSyCzkQADV8vzdvCTO0uopOvAnquJ_-2HVWU",
-  authDomain: "bab-3omara.firebaseapp.com",
-  databaseURL: "https://bab-3omara-default-rtdb.europe-west1.firebasedatabase.app",
-  projectId: "bab-3omara",
-  storageBucket: "bab-3omara.firebasestorage.app",
-  messagingSenderId: "565274007318",
-  appId: "1:565274007318:web:f313a3099ffb6c9a2d6237",
-  measurementId: "G-CBPK7ZZXW7"
-};
+    // --------------------------------------------------
+    // Firebase configuration
+    // --------------------------------------------------
+    // حط Firebase API Key بتاع مشروعك مكان YOUR_FIREBASE_API_KEY
+    // باقي بيانات المشروع موجودة هنا حسب إعدادات bab-3omara
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCzkQADV8vzdvCTO0uopOvAnquJ_-2HVWU",
+      authDomain: "bab-3omara.firebaseapp.com",
+      databaseURL: "https://bab-3omara-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "bab-3omara",
+      storageBucket: "bab-3omara.firebasestorage.app",
+      messagingSenderId: "565274007318",
+      appId: "1:565274007318:web:f313a3099ffb6c9a2d6237"
+    };
 
     firebase.initializeApp(firebaseConfig);
 
     const auth = firebase.auth();
-    const db = firebase.database();
-    const relayRef = db.ref("/relay1");
+    const database = firebase.database();
+    const relayRef = database.ref("/relay1");
+    const connectedRef = database.ref(".info/connected");
 
-    const loginForm = document.getElementById("loginForm");
-    const loginFields = document.getElementById("loginFields");
-    const loginBtn = document.getElementById("loginBtn");
-    const loginMessage = document.getElementById("loginMessage");
+    // --------------------------------------------------
+    // Elements
+    // --------------------------------------------------
 
+    const loginScreen = document.getElementById("loginScreen");
     const dashboard = document.getElementById("dashboard");
-    const activateBtn = document.getElementById("activateBtn");
-    const buttonLabel = document.getElementById("buttonLabel");
-    const statusPill = document.getElementById("statusPill");
-    const statusText = document.getElementById("statusText");
-    const commandStatus = document.getElementById("commandStatus");
-    const instruction = document.getElementById("instruction");
-    const message = document.getElementById("message");
+    const loginForm = document.getElementById("loginForm");
+    const loginButton = document.getElementById("loginButton");
+    const loginError = document.getElementById("loginError");
+    const emailInput = document.getElementById("emailInput");
+    const passwordInput = document.getElementById("passwordInput");
 
-    const connectionDot = document.getElementById("connectionDot");
-    const connectionText = document.getElementById("connectionText");
+    const openButton = document.getElementById("openButton");
+    const buttonText = document.getElementById("buttonText");
+    const doorState = document.getElementById("doorState");
+    const doorStage = document.getElementById("doorStage");
 
-    let relayListener = null;
-    let connectedListener = null;
+    const systemStatus = document.getElementById("systemStatus");
+    const systemStatusText = document.getElementById("systemStatusText");
+    const responseTime = document.getElementById("responseTime");
+    const lastCommand = document.getElementById("lastCommand");
+    const connectionDetail = document.getElementById("connectionDetail");
+
+    const logoutButton = document.getElementById("logoutButton");
+
+    // --------------------------------------------------
+    // State
+    // --------------------------------------------------
+
+    let firebaseConnected = false;
     let relayIsActive = false;
-    let sendingCommand = false;
+    let commandInProgress = false;
+    let responseTimer = null;
+    let lastLatency = null;
 
-    // Sign in with Firebase Authentication
-    loginFields.addEventListener("submit", async (event) => {
+    // --------------------------------------------------
+    // Login / logout
+    // --------------------------------------------------
+
+    loginForm.addEventListener("submit", async (event) => {
       event.preventDefault();
 
-      const email = document.getElementById("email").value.trim();
-      const password = document.getElementById("password").value;
-
-      loginBtn.disabled = true;
-      loginBtn.textContent = "SIGNING IN...";
-      loginMessage.textContent = "";
+      loginError.textContent = "";
+      loginButton.disabled = true;
+      loginButton.textContent = "CONNECTING...";
 
       try {
-        await auth.signInWithEmailAndPassword(email, password);
+        await auth.signInWithEmailAndPassword(
+          emailInput.value.trim(),
+          passwordInput.value
+        );
       } catch (error) {
-        loginMessage.textContent = "Sign-in failed: " + error.message;
+        loginError.textContent = getFriendlyAuthError(error);
       } finally {
-        loginBtn.disabled = false;
-        loginBtn.textContent = "SIGN IN";
+        loginButton.disabled = false;
+        loginButton.textContent = "LOGIN";
       }
     });
 
-    // Firebase Authentication state
+    logoutButton.addEventListener("click", async () => {
+      await auth.signOut();
+    });
+
     auth.onAuthStateChanged((user) => {
       if (user) {
-        loginForm.style.display = "none";
-        dashboard.style.display = "block";
-        startRelayControl();
+        loginScreen.classList.add("hidden");
+        dashboard.classList.remove("hidden");
+        startResponseMeasurement();
       } else {
-        stopRelayControl();
-        dashboard.style.display = "none";
-        loginForm.style.display = "block";
+        loginScreen.classList.remove("hidden");
+        dashboard.classList.add("hidden");
+        stopResponseMeasurement();
       }
     });
 
-    function startRelayControl() {
-      stopRelayControl();
-
-      // Monitor Firebase connection
-      connectedListener = (snapshot) => {
-        const online = snapshot.val() === true;
-
-        connectionDot.classList.toggle("online", online);
-        connectionText.textContent = online ? "CONNECTED" : "OFFLINE";
-
-        if (!online) {
-          activateBtn.disabled = true;
-        } else {
-          activateBtn.disabled = sendingCommand || relayIsActive;
-        }
-      };
-
-      db.ref(".info/connected").on("value", connectedListener);
-
-      // Listen to the single relay command/state
-      relayListener = (snapshot) => {
-        const state = snapshot.val() === true;
-        relayIsActive = state;
-
-        statusPill.classList.toggle("active", state);
-        statusText.textContent = state ? "PULSE ACTIVE" : "READY";
-
-        activateBtn.classList.toggle("pulsing", state);
-        buttonLabel.textContent = state ? "ACTIVE" : "ACTIVATE";
-
-        commandStatus.textContent = state ? "IN PROGRESS" : "STANDBY";
-
-        if (state) {
-          instruction.textContent = "Activation sent. Waiting for automatic reset...";
-        } else {
-          instruction.textContent = "Ready. Tap the power button to activate the relay for one second.";
-          if (!sendingCommand) {
-            message.textContent = "";
-          }
-        }
-
-        activateBtn.disabled =
-          sendingCommand || state || connectionText.textContent !== "CONNECTED";
-      };
-
-      relayRef.on("value", relayListener, (error) => {
-        message.textContent = "Database read failed: " + error.message;
-      });
+    function getFriendlyAuthError(error) {
+      switch (error.code) {
+        case "auth/invalid-email":
+          return "الإيميل غير صحيح";
+        case "auth/user-not-found":
+        case "auth/wrong-password":
+        case "auth/invalid-credential":
+          return "الإيميل أو الباسورد غير صحيح";
+        case "auth/too-many-requests":
+          return "محاولات كتير، حاول بعد شوية";
+        default:
+          return "حصلت مشكلة في تسجيل الدخول";
+      }
     }
 
-    // Send one activation command.
-    // The ESP32 is responsible for resetting relay1 to false.
-    activateBtn.addEventListener("click", async () => {
-      if (sendingCommand || relayIsActive) return;
+    // --------------------------------------------------
+    // Firebase connection status
+    // --------------------------------------------------
 
-      if (!auth.currentUser) {
-        message.textContent = "Please sign in again.";
+    connectedRef.on("value", (snapshot) => {
+      firebaseConnected = snapshot.val() === true;
+      updateConnectionUI();
+    });
+
+    function updateConnectionUI() {
+      if (firebaseConnected) {
+        systemStatus.classList.remove("offline");
+        systemStatusText.textContent = "SYSTEM ONLINE";
+        connectionDetail.textContent = "Firebase connected";
+      } else {
+        systemStatus.classList.add("offline");
+        systemStatusText.textContent = "OFFLINE";
+        connectionDetail.textContent = "Waiting for connection...";
+      }
+
+      updateButtonAvailability();
+    }
+
+    // --------------------------------------------------
+    // Relay status listener
+    // --------------------------------------------------
+
+    relayRef.on("value", (snapshot) => {
+      relayIsActive = snapshot.val() === true;
+
+      if (relayIsActive) {
+        setOpeningUI(true);
+      } else if (!commandInProgress) {
+        setOpeningUI(false);
+      }
+
+      updateButtonAvailability();
+    });
+
+    function updateButtonAvailability() {
+      openButton.disabled =
+        !firebaseConnected ||
+        relayIsActive ||
+        commandInProgress;
+    }
+
+    // --------------------------------------------------
+    // Open command
+    // --------------------------------------------------
+
+    openButton.addEventListener("click", async () => {
+      if (
+        !firebaseConnected ||
+        relayIsActive ||
+        commandInProgress
+      ) {
         return;
       }
 
-      sendingCommand = true;
-      activateBtn.disabled = true;
-      commandStatus.textContent = "SENDING...";
-      message.textContent = "";
+      commandInProgress = true;
+      setOpeningUI(true);
+      updateButtonAvailability();
+
+     lastCommand.textContent = new Date().toLocaleTimeString(
+		"en-US",
+		{ hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true }
+	);
 
       try {
-        await relayRef.set(true);
-        commandStatus.textContent = "COMMAND SENT";
-      } catch (error) {
-        message.textContent = "Command failed: " + error.message;
-        commandStatus.textContent = "FAILED";
-      } finally {
-        sendingCommand = false;
+        const start = performance.now();
 
-        activateBtn.disabled =
-          relayIsActive || connectionText.textContent !== "CONNECTED";
+        // Send the open command to the ESP32
+        await relayRef.set(true);
+
+        const elapsed = performance.now() - start;
+        showLatency(elapsed);
+
+      } catch (error) {
+        setOpeningUI(false);
+        alert("مش قادرين نبعت أمر الفتح، اتأكد من الاتصال");
+      } finally {
+        commandInProgress = false;
+        updateButtonAvailability();
       }
     });
 
-    function stopRelayControl() {
-      if (relayListener) {
-        relayRef.off("value", relayListener);
-        relayListener = null;
+    function setOpeningUI(isOpening) {
+      if (isOpening) {
+        openButton.classList.add("opening");
+        doorStage.classList.add("opening");
+        buttonText.textContent = "OPENING";
+        doorState.textContent = "ACCESS REQUEST";
+        doorState.classList.add("opening");
+      } else {
+        openButton.classList.remove("opening");
+        doorStage.classList.remove("opening");
+        buttonText.textContent = "OPEN";
+        doorState.textContent = "READY";
+        doorState.classList.remove("opening");
       }
-
-      if (connectedListener) {
-        db.ref(".info/connected").off("value", connectedListener);
-        connectedListener = null;
-      }
-
-      relayIsActive = false;
-      sendingCommand = false;
-      activateBtn.disabled = true;
-      activateBtn.classList.remove("pulsing");
-      buttonLabel.textContent = "ACTIVATE";
-      statusText.textContent = "WAITING FOR DEVICE";
-      commandStatus.textContent = "STANDBY";
-      statusPill.classList.remove("active");
-      message.textContent = "";
     }
 
-    // Sign out
-    document.getElementById("logoutBtn").addEventListener("click", async () => {
-      try {
-        await auth.signOut();
-      } catch (error) {
-        message.textContent = "Sign-out failed: " + error.message;
-      }
-    });
-  </script>
+    // --------------------------------------------------
+    // Dynamic response time
+    // --------------------------------------------------
+    // بنقيس زمن قراءة relay1 من Firebase.
+    // الرقم بيتغير حسب سرعة الاتصال واستجابة Firebase.
 
+    function startResponseMeasurement() {
+      stopResponseMeasurement();
+
+      measureResponseTime();
+
+      responseTimer = setInterval(() => {
+        if (firebaseConnected && auth.currentUser) {
+          measureResponseTime();
+        }
+      }, 5000);
+    }
+
+    function stopResponseMeasurement() {
+      if (responseTimer) {
+        clearInterval(responseTimer);
+        responseTimer = null;
+      }
+    }
+
+    async function measureResponseTime() {
+      if (!firebaseConnected || !auth.currentUser) {
+        responseTime.textContent = "-- ms";
+        return;
+      }
+
+      try {
+        const start = performance.now();
+
+        await relayRef.get();
+
+        const elapsed = performance.now() - start;
+        lastLatency = elapsed;
+        showLatency(elapsed);
+
+      } catch (error) {
+        responseTime.textContent = "-- ms";
+      }
+    }
+
+    function showLatency(milliseconds) {
+      if (!Number.isFinite(milliseconds)) return;
+
+      if (milliseconds < 1000) {
+        responseTime.textContent = Math.round(milliseconds) + " ms";
+      } else {
+        responseTime.textContent = (milliseconds / 1000).toFixed(2) + " s";
+      }
+    }
+  </script>
 </body>
 </html>
 ```
