@@ -1057,6 +1057,7 @@
 
     let historyLoggedThisCycle = false;
     let relayInitialised = false;
+    let cancelling = false;
 
     // --------------------------------------------------
     // Login / logout
@@ -1222,8 +1223,16 @@ auth.onAuthStateChanged((user) => {
         // in flight: that check is what used to leave the screen on OPENING.
         clearOpenWatchdog();
         commandInProgress = false;
-        doorUiState = "ready";
         historyLoggedThisCycle = false;
+
+        if (cancelling) {
+          // This false is our own cancel coming back. Stay on the cancelled
+          // state instead of falling through to READY.
+          cancelling = false;
+          doorUiState = "noresponse";
+        } else {
+          doorUiState = "ready";
+        }
       }
 
       renderDoorUI();
@@ -1256,6 +1265,7 @@ auth.onAuthStateChanged((user) => {
       }
 
       commandInProgress = true;
+      cancelling = false;
       doorUiState = "opening";
       renderDoorUI();
       updateButtonAvailability();
@@ -1315,7 +1325,7 @@ auth.onAuthStateChanged((user) => {
       openButton.classList.remove("opening");
       doorStage.classList.remove("opening");
       buttonText.textContent = "RETRY";
-      doorState.textContent = "NO RESPONSE";
+      doorState.textContent = "CANCELLED";
       doorState.classList.remove("opening");
     }
 
@@ -1339,9 +1349,22 @@ auth.onAuthStateChanged((user) => {
 
         commandInProgress = false;
         doorUiState = "noresponse";
+        cancelPendingCommand();
         renderDoorUI();
         updateButtonAvailability();
       }, OPEN_TIMEOUT_MS);
+    }
+
+    function cancelPendingCommand() {
+      // The device never acknowledged. Clear the command so a device that
+      // reconnects later does not act on a stale true.
+      cancelling = true;
+
+      try {
+        relayRef.set(false).catch(() => {});
+      } catch (error) {
+        // A failed clear must never block the cancelled state or a later open.
+      }
     }
 
     function clearOpenWatchdog() {
