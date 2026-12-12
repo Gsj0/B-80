@@ -1,4 +1,4 @@
-# عمارة 80 — Smart Access
+# Smart Access
 
 A one-button web app that opens the main entrance door of a building from a phone.
 Arabic-first, right to left, one screen, nothing to learn.
