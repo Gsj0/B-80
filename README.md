@@ -1,3 +1,4 @@
+<img width="590" height="1280" alt="WhatsApp Image 2026-12-12 at 2 50 23 AM" src="https://github.com/user-attachments/assets/36941d38-f2cb-416b-93d5-c0da9dc82683" />
 # Smart Access
 
 A one-button web app that opens the main entrance door of a building from a phone.
