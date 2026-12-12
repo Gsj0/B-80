@@ -1006,6 +1006,7 @@
     const auth = firebase.auth();
     const database = firebase.database();
     const relayRef = database.ref("/relay1");
+    const historyRef = database.ref("/history");
     const connectedRef = database.ref(".info/connected");
 
     // --------------------------------------------------
@@ -1053,6 +1054,9 @@
     let connectGraceTimer = null;
     let openWatchdog = null;
     let doorUiState = "ready"; // ready | opening | noresponse
+
+    let historyLoggedThisCycle = false;
+    let relayInitialised = false;
 
     // --------------------------------------------------
     // Login / logout
@@ -1196,9 +1200,19 @@ auth.onAuthStateChanged((user) => {
     relayRef.on("value", (snapshot) => {
       relayIsActive = snapshot.val() === true;
 
+      const firstSnapshot = !relayInitialised;
+      relayInitialised = true;
+
       if (relayIsActive) {
         if (doorUiState !== "noresponse") {
           doorUiState = "opening";
+        }
+
+        // A real open is the value changing to true while we are watching.
+        // The first snapshot is only the current state, not an open.
+        if (!firstSnapshot && !historyLoggedThisCycle) {
+          historyLoggedThisCycle = true;
+          logOpen();
         }
 
         startOpenWatchdog();
@@ -1209,6 +1223,7 @@ auth.onAuthStateChanged((user) => {
         clearOpenWatchdog();
         commandInProgress = false;
         doorUiState = "ready";
+        historyLoggedThisCycle = false;
       }
 
       renderDoorUI();
@@ -1333,6 +1348,26 @@ auth.onAuthStateChanged((user) => {
       if (openWatchdog) {
         clearTimeout(openWatchdog);
         openWatchdog = null;
+      }
+    }
+
+    // --------------------------------------------------
+    // Open history (database only, nothing on screen)
+    // --------------------------------------------------
+
+    function logOpen() {
+      // Fire and forget: a history write must never affect the door.
+      try {
+        const user = auth.currentUser;
+        if (!user) return;
+
+        historyRef.push({
+          at: firebase.database.ServerValue.TIMESTAMP,
+          uid: user.uid,
+          email: user.email || ""
+        }).catch(() => {});
+      } catch (error) {
+        // Swallow it. The door command already went out.
       }
     }
 
