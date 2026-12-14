@@ -1098,6 +1098,29 @@
       background: rgba(0, 245, 160, 0.18);
     }
 
+    .remove-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 9px;
+      padding: 5px 11px;
+      font-family: "Cairo", sans-serif;
+      font-size: 11.5px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .remove-btn:hover {
+      color: #ffd27a;
+      border-color: rgba(255, 210, 122, 0.7);
+    }
+
+    .remove-btn.armed {
+      background: rgba(255, 210, 122, 0.18);
+      border-color: rgba(255, 210, 122, 0.85);
+      color: #ffe6b3;
+    }
+
     .admin-row-actions {
       display: flex;
       flex-direction: column;
@@ -1415,6 +1438,9 @@
           <p class="admin-hint">
             إلغاء الصلاحية بيشيل المستخدم من القائمة وبيمنعه يفتح الباب.
             حسابه على فايربيز بيفضل موجود.
+            <br />
+            حذف من اللستة بيشيل السطر من اللستة بس، من غير حجب. استخدمه لما
+            تكون ماسح الحساب من Authentication خلاص والتحديث لسه بيوريه.
           </p>
 
           <div class="admin-list" id="usersList"></div>
@@ -2067,7 +2093,7 @@ auth.onAuthStateChanged((user) => {
 
       row.appendChild(main);
 
-      if (options.buttonLabel || options.firebaseEmail) {
+      if (options.buttonLabel || options.removeLabel || options.firebaseEmail) {
         const actions = document.createElement("div");
         actions.className = "admin-row-actions";
 
@@ -2078,6 +2104,18 @@ auth.onAuthStateChanged((user) => {
           button.textContent = options.buttonLabel;
           button.addEventListener("click", () => options.onPress(button));
           actions.appendChild(button);
+        }
+
+        // زرار تاني اختياري: بيشيل السطر من /users بس. مش بيحجب
+        // حد عن الباب ومش بيمسح الحساب من Authentication.
+        if (options.removeLabel) {
+          const removeButton = document.createElement("button");
+          removeButton.type = "button";
+          removeButton.className = "remove-btn";
+          removeButton.textContent = options.removeLabel;
+          removeButton.title = "بيشيل السطر من اللستة في فايربيز بس، من غير حجب.";
+          removeButton.addEventListener("click", () => options.onRemove(removeButton));
+          actions.appendChild(removeButton);
         }
 
         if (options.firebaseEmail) {
@@ -2301,6 +2339,13 @@ auth.onAuthStateChanged((user) => {
               "إلغاء الصلاحية",
               "danger-btn",
               () => revokeAccess(entry.uid, entry.email)
+            ),
+            removeLabel: "حذف من اللستة",
+            onRemove: (button) => twoStepAction(
+              button,
+              "حذف من اللستة",
+              "remove-btn",
+              () => removeUserRow(entry.uid, entry.email)
             )
           }));
         });
@@ -2408,10 +2453,77 @@ auth.onAuthStateChanged((user) => {
 
     logFilter.addEventListener("change", renderLog);
 
+    // التحديث بيقرأ /users و /blocked والسجل من فايربيز من الأول،
+    // مش بيعيد رسم الكاش. السطر اللي بيتشال من فايربيز أو الحساب اللي
+    // بيتمسح من Authentication مش بيتشال لوحده، فالقراءة الجديدة هي
+    // اللي بتوري الواقع.
+    const REFRESH_LABEL = "تحديث";
+    let refreshing = false;
+
+    async function refreshFromFirebase() {
+      if (refreshing) return;
+
+      refreshing = true;
+      refreshUsersButton.disabled = true;
+      refreshUsersButton.textContent = "بيتحدث...";
+
+      usersMsg.textContent = "";
+      usersMsg.className = "admin-msg";
+
+      try {
+        const snapshots = await Promise.all([
+          usersRef.once("value"),
+          blockedRootRef.once("value"),
+          historyRef.limitToLast(500).once("value")
+        ]);
+
+        usersCache = snapshots[0].val() || {};
+        blockedCache = snapshots[1].val() || {};
+
+        const raw = snapshots[2].val() || {};
+
+        openLog = Object.keys(raw).map((key) => {
+          const entry = raw[key] || {};
+
+          return {
+            key: key,
+            at: entry.at || 0,
+            uid: entry.uid || "",
+            email: entry.email || ""
+          };
+        }).sort((a, b) => b.at - a.at);
+
+        renderUsers();
+        renderBlocked();
+        renderLog();
+
+        refreshUsersButton.textContent = "اتحدث ✓";
+        usersMsg.textContent = "اتقرأت القائمة من فايربيز دلوقتي.";
+        usersMsg.className = "admin-msg ok";
+
+        setTimeout(() => {
+          if (usersMsg.textContent === "اتقرأت القائمة من فايربيز دلوقتي.") {
+            usersMsg.textContent = "";
+            usersMsg.className = "admin-msg";
+          }
+        }, 4000);
+      } catch (error) {
+        refreshUsersButton.textContent = REFRESH_LABEL;
+        usersMsg.textContent =
+          "معرفتش أقرأ من فايربيز: " + (error.code || error.message || "خطأ");
+        usersMsg.className = "admin-msg err";
+      } finally {
+        refreshing = false;
+        refreshUsersButton.disabled = false;
+
+        setTimeout(() => {
+          refreshUsersButton.textContent = REFRESH_LABEL;
+        }, 1800);
+      }
+    }
+
     refreshUsersButton.addEventListener("click", () => {
-      renderUsers();
-      renderBlocked();
-      renderLog();
+      refreshFromFirebase();
     });
 
     // ---- add a user ----
@@ -2555,6 +2667,20 @@ auth.onAuthStateChanged((user) => {
       });
 
       await usersRef.child(uid).remove();
+    }
+
+    // بيشيل سطر المستخدم من /users وبس. مش بيلمس /blocked (فمش بيحجب
+    // حد عن الباب) ومش بيمسح حسابه من Authentication.
+    async function removeUserRow(uid, email) {
+      if (!isAdmin || !uid) return;
+
+      usersMsg.textContent = "";
+      usersMsg.className = "admin-msg";
+
+      await usersRef.child(uid).remove();
+
+      usersMsg.textContent = "اتشال " + (email || uid) + " من اللستة.";
+      usersMsg.className = "admin-msg ok";
     }
 
     async function deleteLogEntry(key) {
