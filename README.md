@@ -64,7 +64,9 @@ Console, new project. Add a **Web app** to it and copy the config object it give
 
 Authentication → Sign-in method → Email/Password → enable.
 
-Then, in Authentication → Settings → **User actions**, turn off "Enable create (sign-up)". Otherwise anyone on the internet can register an account in your project, and if your rules only check "is signed in", they can open your door.
+Leave client sign-up **on** if you want the admin panel to add residents: the panel creates their accounts from the page, so with "Enable create (sign-up)" off, its Add user fails and you add people from Authentication → Users instead.
+
+Sign-up is not what protects the door, the rules are. With the base ruleset in step 4, any account that can be created can open the door; the stricter `relay1` rule there closes that.
 
 ### 3. Create your user
 
@@ -76,50 +78,90 @@ Copy the **UID** it generates. You need it in the next step.
 
 Realtime Database → Create database → pick the region closest to the building.
 
-Then Rules. Replace the default with something pinned to your user, not to "any signed-in user":
+Then Rules. The page uses four paths — `/relay1` (the door command), `/users` (who is allowed), `/blocked` (who is cut off) and `/history` (the open log) — and the rules below give each one the access it needs:
 
 ```json
 {
   "rules": {
-    ".read": false,
-    ".write": false,
+    ".read": "auth != null",
     "relay1": {
-      ".read": "auth != null && auth.uid === 'YOUR_UID_HERE'",
+      ".write": "auth != null && !root.child('blocked').child(auth.uid).exists()"
+    },
+    "history": {
+      ".write": "auth.uid === 'YOUR_UID_HERE'",
+      "$entryId": {
+        ".write": "auth != null && !data.exists() && newData.exists() && !root.child('blocked').child(auth.uid).exists()"
+      }
+    },
+    "users": {
+      ".write": "auth != null && auth.uid === 'YOUR_UID_HERE'"
+    },
+    "blocked": {
       ".write": "auth != null && auth.uid === 'YOUR_UID_HERE'"
     }
   }
 }
 ```
 
-Replace `YOUR_UID_HERE` with the UID from step 3. If the ESP32 signs in as its own user, add that UID to the rule as well, or give the device its own path with its own permission.
+Replace `YOUR_UID_HERE` with the UID from step 3. In plain terms:
 
-Publish the rules, then check them from a browser: opening `https://YOUR_PROJECT_ID-default-rtdb.firebaseio.com/relay1.json` in a private window must return `Permission denied`. If it returns `false` or `null`, the rules are open and your door is public.
+- Any signed-in user can read.
+- Any signed-in user who is not blocked can open the door.
+- A resident may add one log entry when they open the door; deleting an entry, or wiping the log, is admin-only.
+- Only the admin can change the user list or the block list, so nobody can let themselves in or lift their own block.
 
-### 5. Put your config in the page
+The ESP32 signs in with the database secret, which bypasses rules, so it needs no rule of its own.
 
-In `index.html`, find `firebaseConfig` and replace the values with the ones from your project:
+**Stricter option.** With the rules above, an account created by anyone who finds the page can open the door, because the only check is "signed in". To require that the account is on the user list, replace the `relay1` block with:
+
+```json
+"relay1": {
+  ".write": "auth != null && root.child('users').child(auth.uid).exists() && !root.child('blocked').child(auth.uid).exists()"
+}
+```
+
+Then residents must be added from the admin panel, which writes `/users` — adding them from the Firebase console leaves them unable to open the door. Test it before you hand a building over: create an account outside the panel and confirm it cannot open.
+
+Publish the rules, then check them from a browser: opening `https://YOUR_PROJECT_ID-default-rtdb.YOUR_REGION.firebasedatabase.app/relay1.json` in a private window must return `Permission denied`. If it returns `false` or `null`, the rules are open and your door is public.
+
+### 5. Put your building's values in the page
+
+Everything that differs per building lives in one object at the top of `index.html`, in a `<script>` in the head, called `BUILDING`:
 
 ```js
-const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  databaseURL: "https://YOUR_PROJECT_ID-default-rtdb.YOUR_REGION.firebasedatabase.app",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "YOUR_APP_ID"
+const BUILDING = {
+  nameAr: "عمارة 80",          // the Arabic name on the login screen and above the door button
+  nameLatin: "BAB 3OMARA",     // the small Latin name in the header; "" hides it
+  adminEmail: "admin@example.com", // the account from step 3; only this email opens the panel
+  defaultPassword: "123456",   // the first password the panel gives a new resident
+  timeZone: "Africa/Cairo",    // the clock in the open log
+  firebase: {
+    apiKey: "YOUR_API_KEY",
+    authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+    databaseURL: "https://YOUR_PROJECT_ID-default-rtdb.YOUR_REGION.firebasedatabase.app",
+    projectId: "YOUR_PROJECT_ID",
+    storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
+    messagingSenderId: "YOUR_SENDER_ID",
+    appId: "YOUR_APP_ID"
+  }
 };
 ```
 
-Change the database path too if you like. It is one line:
+That object is the only place a new building differs: no other line in the page needs editing. The Firebase config is not a secret; it is public in every Firebase web app.
+
+The database path is one line, if you ever want to change it:
 
 ```js
 const relayRef = database.ref("/relay1");
 ```
 
+A step-by-step install guide in Arabic (Firebase project, rules, admin account, deploy, ESP32, the checks to run at the end) is kept by the project owner.
+
 ### 6. Deploy it to GitHub Pages
 
 Put `index.html`, `manifest.json` and the `icons/` folder in a public repository. Settings → Pages → Source: deploy from the `main` branch, root folder.
+
+In `manifest.json`, set `name`, `short_name`, `start_url` and `scope` to the new repository (`/YOUR_REPO/`), or the icon added to a phone opens the wrong page.
 
 There is no build step. Push and GitHub publishes it, usually in under a minute. Your app is then at `https://YOUR_USERNAME.github.io/YOUR_REPO/`.
 
@@ -143,7 +185,7 @@ Edit `index.html`, commit to `main`, and wait about thirty seconds. Reload the p
 
 - **The device must write `false`.** If it does not, the UI hangs on OPENING and then reports NO RESPONSE. That is the app being honest, not broken.
 - **A command can sit in the database.** If the phone drops connection between the tap and the send, Firebase can deliver the command when it reconnects. Treat an unexpected door opening as this, not as a ghost.
-- **Sign-up left on is the real hole.** The API key in the page is public by design; the rules are the lock. Check them with the URL test in step 4.
+- **Sign-up left on is the real hole.** The API key in the page is public by design; the rules are the lock. Check them with the URL test in step 4, and use the stricter `relay1` rule for any building you hand to someone else.
 - **The account email matters.** It is the only way to reset the password. Use a mailbox you control.
 - **No sensor.** The app cannot confirm the door opened, only that the device took the command.
 
