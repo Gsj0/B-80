@@ -1604,9 +1604,12 @@ auth.onAuthStateChanged((user) => {
         case "auth/user-not-found":
         case "auth/wrong-password":
         case "auth/invalid-credential":
+        case "auth/invalid-login-credentials":
           return "الإيميل أو الباسورد غير صحيح";
         case "auth/too-many-requests":
           return "محاولات كتير، حاول بعد شوية";
+        case "auth/network-request-failed":
+          return "النت قطع، جرّب تاني";
         default:
           return "حصلت مشكلة في تسجيل الدخول";
       }
