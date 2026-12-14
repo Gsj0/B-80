@@ -1112,8 +1112,7 @@
       color: var(--cyan);
       text-decoration: underline;
       text-underline-offset: 2px;
-      text-align: center;
-      max-width: 132px;
+      white-space: nowrap;
       cursor: pointer;
     }
 
@@ -1124,6 +1123,22 @@
     @media (max-width: 560px) {
       .blocked-banner {
         margin: 14px 17px 0;
+      }
+
+      .admin-row {
+        flex-wrap: wrap;
+      }
+
+      .admin-row-main {
+        flex: 1 1 100%;
+      }
+
+      .admin-row-actions {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        gap: 8px;
       }
 
       .admin-body {
@@ -1459,6 +1474,9 @@
     // المستخدمين والإيميل بيتنسخ على الكليبورد عشان يتلزق في البحث.
     const FIREBASE_USERS_URL = "https://console.firebase.google.com/project/" +
       BUILDING.firebase.projectId + "/authentication/users";
+
+    // نص اللينك نفسه: بيقول بوضوح إنه بيفتح قائمة المستخدمين وبياخد الإيميل
+    const FIREBASE_LINK_LABEL = "فتح في فاير بيز · بينسخ الإيميل";
 
     firebase.initializeApp(firebaseConfig);
 
@@ -2124,7 +2142,7 @@ auth.onAuthStateChanged((user) => {
       link.href = FIREBASE_USERS_URL;
       link.target = "_blank";
       link.rel = "noopener";
-      link.textContent = "فتح في فاير بيز · بياخد الإيميل كوبي";
+      link.textContent = FIREBASE_LINK_LABEL;
       link.title = "بيفتح قائمة المستخدمين في مشروع " +
         BUILDING.firebase.projectId +
         " في تاب جديد، وبياخد الإيميل على الكليبورد عشان تلزقه في خانة البحث";
@@ -2133,11 +2151,10 @@ auth.onAuthStateChanged((user) => {
         if (!email) return;
 
         copyEmailToClipboard(email).then((copied) => {
-          const original = "فتح في فاير بيز · بياخد الإيميل كوبي";
           link.textContent = copied ? "اتنسخ الإيميل ✓" : "معرفتش أنسخ، انسخه بإيدك";
 
           setTimeout(() => {
-            link.textContent = original;
+            link.textContent = FIREBASE_LINK_LABEL;
           }, 2500);
         });
       });
