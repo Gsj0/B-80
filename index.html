@@ -1098,6 +1098,29 @@
       background: rgba(0, 245, 160, 0.18);
     }
 
+    .admin-row-actions {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .firebase-link {
+      font-size: 11px;
+      line-height: 1.35;
+      color: var(--cyan);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      text-align: center;
+      max-width: 132px;
+      cursor: pointer;
+    }
+
+    .firebase-link:hover {
+      color: #8bedff;
+    }
+
     @media (max-width: 560px) {
       .blocked-banner {
         margin: 14px 17px 0;
@@ -1430,6 +1453,12 @@
 
     // إيميل الأدمين بيتقارن بالحروف الصغيرة، وجاي من BUILDING.adminEmail
     const ADMIN_EMAIL = String(BUILDING.adminEmail || "").trim().toLowerCase();
+
+    // صفحة المستخدمين بتاعة مشروع العمارة دي في Firebase Console.
+    // الكونسول مش بيقبل لينك لحساب واحد بعينه، فاللينك بيفتح قائمة
+    // المستخدمين والإيميل بيتنسخ على الكليبورد عشان يتلزق في البحث.
+    const FIREBASE_USERS_URL = "https://console.firebase.google.com/project/" +
+      BUILDING.firebase.projectId + "/authentication/users";
 
     firebase.initializeApp(firebaseConfig);
 
@@ -2020,13 +2049,24 @@ auth.onAuthStateChanged((user) => {
 
       row.appendChild(main);
 
-      if (options.buttonLabel) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = options.buttonClass || "mini-btn";
-        button.textContent = options.buttonLabel;
-        button.addEventListener("click", () => options.onPress(button));
-        row.appendChild(button);
+      if (options.buttonLabel || options.firebaseEmail) {
+        const actions = document.createElement("div");
+        actions.className = "admin-row-actions";
+
+        if (options.buttonLabel) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = options.buttonClass || "mini-btn";
+          button.textContent = options.buttonLabel;
+          button.addEventListener("click", () => options.onPress(button));
+          actions.appendChild(button);
+        }
+
+        if (options.firebaseEmail) {
+          actions.appendChild(buildFirebaseLink(options.firebaseEmail));
+        }
+
+        row.appendChild(actions);
       }
 
       return row;
@@ -2037,6 +2077,72 @@ auth.onAuthStateChanged((user) => {
       empty.className = "admin-empty";
       empty.textContent = text;
       return empty;
+    }
+
+    // بينسخ الإيميل على الكليبورد. لو المتصفح رفض الطريقة الحديثة
+    // (مثلاً الصفحة مش على https) بنرجع للطريقة القديمة.
+    function copyEmailToClipboard(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).then(
+          () => true,
+          () => legacyCopyEmail(text)
+        );
+      }
+
+      return Promise.resolve(legacyCopyEmail(text));
+    }
+
+    function legacyCopyEmail(text) {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.top = "-1000px";
+      area.style.opacity = "0";
+
+      document.body.appendChild(area);
+      area.select();
+
+      let copied = false;
+
+      try {
+        copied = document.execCommand("copy");
+      } catch (error) {
+        copied = false;
+      }
+
+      document.body.removeChild(area);
+
+      return copied;
+    }
+
+    // لينك "فتح في فاير بيز": بيفتح قائمة المستخدمين في تاب جديد
+    // وبياخد إيميل الحساب ده على الكليبورد في نفس اللحظة.
+    function buildFirebaseLink(email) {
+      const link = document.createElement("a");
+      link.className = "firebase-link";
+      link.href = FIREBASE_USERS_URL;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = "فتح في فاير بيز · بياخد الإيميل كوبي";
+      link.title = "بيفتح قائمة المستخدمين في مشروع " +
+        BUILDING.firebase.projectId +
+        " في تاب جديد، وبياخد الإيميل على الكليبورد عشان تلزقه في خانة البحث";
+
+      link.addEventListener("click", () => {
+        if (!email) return;
+
+        copyEmailToClipboard(email).then((copied) => {
+          const original = "فتح في فاير بيز · بياخد الإيميل كوبي";
+          link.textContent = copied ? "اتنسخ الإيميل ✓" : "معرفتش أنسخ، انسخه بإيدك";
+
+          setTimeout(() => {
+            link.textContent = original;
+          }, 2500);
+        });
+      });
+
+      return link;
     }
 
     // ---- blocked state for whoever is signed in ----
@@ -2161,7 +2267,8 @@ auth.onAuthStateChanged((user) => {
           if (entry.uid === adminUid) {
             usersList.appendChild(buildRow({
               email: entry.email || entry.uid,
-              meta: "حساب الأدمين · اتضاف " + added + disabledTag(record)
+              meta: "حساب الأدمين · اتضاف " + added + disabledTag(record),
+              firebaseEmail: entry.email
             }));
             return;
           }
@@ -2169,6 +2276,7 @@ auth.onAuthStateChanged((user) => {
           usersList.appendChild(buildRow({
             email: entry.email || entry.uid,
             meta: "اتضاف " + added + disabledTag(record),
+            firebaseEmail: entry.email,
             buttonLabel: "إلغاء الصلاحية",
             buttonClass: "danger-btn",
             onPress: (button) => twoStepAction(
@@ -2203,6 +2311,7 @@ auth.onAuthStateChanged((user) => {
         blockedList.appendChild(buildRow({
           email: entry.email || entry.uid,
           meta: "اتلغت " + formatDateTime(entry.at),
+          firebaseEmail: entry.email,
           buttonLabel: "رجّع الوصول",
           buttonClass: "restore-btn",
           onPress: (button) => twoStepAction(
