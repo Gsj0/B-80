@@ -29,14 +29,12 @@
       //    سيبه فاضي ("") لو مش عايزه يظهر
       nameLatin: "BAB 3OMARA",
 
-      // 3) إيميل حساب الأدمين بتاع العمارة دي
-      //    لازم يكون بالحروف الصغيرة، ولازم يكون نفس الحساب اللي
-      //    الـ uid بتاعه محطوط في قواعد الفايربيز (شوف دليل التركيب)
-      adminEmail: "usif.z@outlook.com",
-
-      // 4) الباسورد المبدئي لأي مستخدم جديد يتضاف من لوحة التحكم
-      //    (الصفحة بتبعتله إيميل من فايربيز يغيّره بنفسه)
-      defaultPassword: "123456",
+      // 3) الأدمين: مفيش إيميل ولا باسورد مكتوب في الكود.
+      //    الأدمين بيتعرف من قاعدة البيانات: /admins/<uid> = true
+      //    (بيتحط مرة واحدة من Firebase Console > Realtime Database)
+      //
+      // 4) الباسورد المبدئي: مفيش باسورد ثابت. الصفحة بتولّد باسورد
+      //    عشوائي لكل مستخدم جديد وقت الإضافة، وبتبعتله إيميل يغيّره بنفسه.
 
       // 5) التوقيت اللي بيظهر في سجل الفتح
       timeZone: "Africa/Cairo",
@@ -1403,8 +1401,8 @@
           </div>
 
           <p class="admin-hint">
-            اكتب إيميل السكان. الحساب بيتعمل بباسورد مبدئي
-            <strong>123456</strong>، وبيتبعتله إيميل من فايربيز يظبط منه كلمة السر بنفسه.
+            اكتب إيميل السكان. الحساب بيتعمل بباسورد مبدئي بيتولّد وقت الإضافة،
+            وبيتبعتله إيميل من فايربيز يظبط منه كلمة السر بنفسه.
           </p>
 
           <form class="admin-form" id="addUserForm">
@@ -1492,8 +1490,8 @@
 
     const firebaseConfig = BUILDING.firebase;
 
-    // إيميل الأدمين بيتقارن بالحروف الصغيرة، وجاي من BUILDING.adminEmail
-    const ADMIN_EMAIL = String(BUILDING.adminEmail || "").trim().toLowerCase();
+    // الأدمين بيتعرف من قاعدة البيانات: /admins/<uid> = true
+    const ADMIN_FLAG_PATH = "/admins";
 
     // صفحة المستخدمين بتاعة مشروع العمارة دي في Firebase Console.
     // الكونسول مش بيقبل لينك لحساب واحد بعينه، فاللينك بيفتح قائمة
@@ -1636,8 +1634,14 @@ auth.onAuthStateChanged((user) => {
   if (user) {
     localStorage.setItem("bab80_session", "1");
 
-    isAdmin = (user.email || "").toLowerCase() === ADMIN_EMAIL;
-    adminButton.classList.toggle("hidden", !isAdmin);
+    isAdmin = false;
+    adminButton.classList.add("hidden");
+    database.ref(ADMIN_FLAG_PATH + "/" + user.uid).get()
+      .then((snapshot) => {
+        isAdmin = snapshot.val() === true;
+        adminButton.classList.toggle("hidden", !isAdmin);
+      })
+      .catch(() => {});
 
     if (!isAdmin) {
       showDoorView();
@@ -1999,12 +2003,21 @@ auth.onAuthStateChanged((user) => {
     // --------------------------------------------------
     // Admin panel
     // --------------------------------------------------
-    // الأدمين هو حساب واحد بس: ADMIN_EMAIL.
+    // الأدمين بيتعرف من /admins/<uid> في قاعدة البيانات، مش من إيميل في الكود.
     // القائمة والسجل بيتقروا من فايربيز، والصلاحية الحقيقية في
     // database rules مش في الصفحة.
 
-    // القيم دي جاية من BUILDING فوق، مش من هنا.
-    const DEFAULT_PASSWORD = String(BUILDING.defaultPassword || "123456");
+    // مفيش باسورد مبدئي ثابت في الكود: بيتولّد باسورد عشوائي لكل مستخدم جديد.
+    function generateStartPassword() {
+      const chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const bytes = new Uint32Array(16);
+      crypto.getRandomValues(bytes);
+      let out = "";
+      for (let i = 0; i < bytes.length; i += 1) {
+        out += chars.charAt(bytes[i] % chars.length);
+      }
+      return out;
+    }
     const ADMIN_APP_NAME = "admin-helper-" +
       String(firebaseConfig.projectId || "building").replace(/[^a-zA-Z0-9_-]/g, "-");
 
@@ -2548,13 +2561,15 @@ auth.onAuthStateChanged((user) => {
       addUserButton.textContent = "بنضيف...";
 
       let createdUid = "";
+      let startPassword = "";
 
       try {
         const helper = getHelperAuth();
 
+        startPassword = generateStartPassword();
         const credential = await helper.createUserWithEmailAndPassword(
           email,
-          DEFAULT_PASSWORD
+          startPassword
         );
 
         createdUid = credential.user.uid;
@@ -2584,14 +2599,14 @@ auth.onAuthStateChanged((user) => {
         await auth.sendPasswordResetEmail(email);
 
         addUserMsg.textContent =
-          "تمت إضافة " + email + ". الباسورد المبدئي " + DEFAULT_PASSWORD +
+          "تمت إضافة " + email + ". الباسورد المبدئي " + startPassword +
           "، وبعتنا إيميل من فايربيز يظبط منه كلمة السر.";
         addUserMsg.className = "admin-msg ok";
 
         newUserEmail.value = "";
       } catch (error) {
         addUserMsg.textContent =
-          "اتعمل الحساب " + email + " بباسورد " + DEFAULT_PASSWORD +
+          "اتعمل الحساب " + email + " بباسورد " + startPassword +
           "، بس إيميل تغيير كلمة السر مبعتش. جرّب تبعته تاني بعد شوية.";
         addUserMsg.className = "admin-msg err";
       }

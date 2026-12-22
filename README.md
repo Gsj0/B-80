@@ -72,7 +72,7 @@ Sign-up is not what protects the door, the rules are. With the base ruleset in s
 
 Authentication → Users → Add user. Use an email address you actually control: it is the only way back in if you forget the password. Verify it while you are there.
 
-Copy the **UID** it generates. You need it in the next step.
+Copy the **UID** it generates. You need it in the next step, and again in step 5 to mark this account as the building admin.
 
 ### 4. Create the Realtime Database and lock it down
 
@@ -132,8 +132,8 @@ Everything that differs per building lives in one object at the top of `index.ht
 const BUILDING = {
   nameAr: "عمارة 80",          // the Arabic name on the login screen and above the door button
   nameLatin: "BAB 3OMARA",     // the small Latin name in the header; "" hides it
-  adminEmail: "admin@example.com", // the account from step 3; only this email opens the panel
-  defaultPassword: "123456",   // the first password the panel gives a new resident
+  // No admin email and no password live in this file. The admin is the account
+  // whose UID sits under /admins in the database (see the end of this step).
   timeZone: "Africa/Cairo",    // the clock in the open log
   firebase: {
     apiKey: "YOUR_API_KEY",
@@ -148,6 +148,8 @@ const BUILDING = {
 ```
 
 That object is the only place a new building differs: no other line in the page needs editing. The Firebase config is not a secret; it is public in every Firebase web app.
+
+One more thing in the console, in Realtime Database → Data: create `admins`, then a child named with your UID from step 3, with the value `true`. That node is what opens the admin panel for your account. No password is stored in the page either: when the panel adds a resident it generates a random password for that one account, then sends the Firebase reset email so the resident sets their own.
 
 The database path is one line, if you ever want to change it:
 
