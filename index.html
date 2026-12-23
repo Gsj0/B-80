@@ -1260,9 +1260,6 @@
         تم إيقاف وصولك للباب. كلّم إدارة العمارة لو في مشكلة.
       </div>
 
-      <!-- بيظهر بس لو قراءة /admins فشلت -->
-      <div class="blocked-banner hidden" id="adminCheckError"></div>
-
       <div class="panel-heading">
         <div>
           <h1 class="building-title" id="doorBuildingName">عمارة 80</h1>
@@ -1424,27 +1421,6 @@
           </form>
 
           <div class="admin-msg" id="addUserMsg"></div>
-
-          <!-- بيظهر بس لما الإيميل يكون متسجل قبل كدة في Authentication -->
-          <div class="hidden" id="addExistingBlock">
-            <div class="admin-msg" id="addExistingMsg"></div>
-
-            <div class="admin-form">
-              <input
-                class="login-input"
-                id="existingUid"
-                type="text"
-                placeholder="UID من فايربيز"
-                autocomplete="off"
-                dir="ltr"
-              />
-              <button class="login-button" id="addExistingButton" type="button">
-                ضيفه للستة
-              </button>
-            </div>
-
-            <div class="admin-msg" id="existingLinkHost"></div>
-          </div>
         </div>
 
         <div class="admin-block">
@@ -1580,7 +1556,6 @@
     const connectionDetail = document.getElementById("connectionDetail");
 
     const logoutButton = document.getElementById("logoutButton");
-    const adminCheckError = document.getElementById("adminCheckError");
 
     // --------------------------------------------------
     // State
@@ -1598,25 +1573,14 @@
     // How long we wait for the device to release the relay before calling it dead.
     const OPEN_TIMEOUT_MS = 15000;
 
-    // After a command finishes the button stays locked this long, so a second
-    // tap cannot turn into a second command on the same door.
-    const OPEN_COOLDOWN_MS = 5000;
-
     let offlineConfirmed = false;
     let connectGraceTimer = null;
     let openWatchdog = null;
     let doorUiState = "ready"; // ready | opening | noresponse
 
+    let historyLoggedThisCycle = false;
     let relayInitialised = false;
-
-    // One command cycle = one accepted press. Only the client that pressed
-    // runs the watchdog, writes the log entry and cancels a dead command;
-    // every other open client only shows what it sees.
-    let commandIssuer = false;
-    let expectingOwnFalse = false;
-    let cancelInFlight = null;
-    let cooldownTimer = null;
-    let cooldownUntil = 0;
+    let cancelling = false;
 
     // Admin panel state
     let isAdmin = false;
@@ -1672,24 +1636,12 @@ auth.onAuthStateChanged((user) => {
 
     isAdmin = false;
     adminButton.classList.add("hidden");
-    adminCheckError.classList.add("hidden");
     database.ref(ADMIN_FLAG_PATH + "/" + user.uid).get()
       .then((snapshot) => {
         isAdmin = snapshot.val() === true;
         adminButton.classList.toggle("hidden", !isAdmin);
-        adminCheckError.classList.add("hidden");
       })
-      .catch((error) => {
-        // A failed admin check has to be visible: otherwise the admin just
-        // finds the panel missing and cannot tell why.
-        isAdmin = false;
-        adminButton.classList.add("hidden");
-        adminCheckError.textContent =
-          "معرفناش نتأكد إن حسابك أدمن (قراءة /admins فشلت: " +
-          ((error && (error.code || error.message)) || "خطأ") +
-          "). لو انت أدمن العمارة، صلّح صلاحيات القراءة في فايربيز.";
-        adminCheckError.classList.remove("hidden");
-      });
+      .catch(() => {});
 
     if (!isAdmin) {
       showDoorView();
@@ -1714,8 +1666,6 @@ auth.onAuthStateChanged((user) => {
 
     clearOpenWatchdog();
     commandInProgress = false;
-    commandIssuer = false;
-    expectingOwnFalse = false;
     relayIsActive = false;
     doorUiState = "ready";
     renderDoorUI();
@@ -1801,39 +1751,36 @@ auth.onAuthStateChanged((user) => {
     relayRef.on("value", (snapshot) => {
       relayIsActive = snapshot.val() === true;
 
+      const firstSnapshot = !relayInitialised;
       relayInitialised = true;
 
       if (relayIsActive) {
-        // Any true means our own command write has landed; a clean-up false
-        // from before it can no longer be in flight.
-        expectingOwnFalse = false;
-
         if (doorUiState !== "noresponse") {
           doorUiState = "opening";
         }
 
-        // Wait for the device to let go. Only the client that sent the
-        // command cancels it; the others just show the same state.
-        startOpenWatchdog();
-      } else if (commandIssuer && commandInProgress && expectingOwnFalse) {
-        // This false is the echo of our own clean-up write, not an answer
-        // from the device.
-        expectingOwnFalse = false;
-        renderDoorUI();
-        updateButtonAvailability();
-        return;
-      } else if (commandIssuer && commandInProgress) {
-        // The device let go of the relay: this command cycle is over.
-        if (doorUiState !== "noresponse") {
-          doorUiState = "ready";
+        // A real open is the value changing to true while we are watching.
+        // The first snapshot is only the current state, not an open.
+        if (!firstSnapshot && !historyLoggedThisCycle) {
+          historyLoggedThisCycle = true;
+          logOpen();
         }
 
-        endCommandCycle(true);
-      } else if (!commandInProgress) {
-        // Somebody else's command finished, or a late false arrived.
+        startOpenWatchdog();
+      } else {
+        // The device released the relay (or was never holding it).
+        // Always come back to READY here, even while a command is still
+        // in flight: that check is what used to leave the screen on OPENING.
         clearOpenWatchdog();
+        commandInProgress = false;
+        historyLoggedThisCycle = false;
 
-        if (doorUiState === "opening") {
+        if (cancelling) {
+          // This false is our own cancel coming back. Stay on the cancelled
+          // state instead of falling through to READY.
+          cancelling = false;
+          doorUiState = "noresponse";
+        } else {
           doorUiState = "ready";
         }
       }
@@ -1851,63 +1798,7 @@ auth.onAuthStateChanged((user) => {
         userBlocked ||
         !firebaseConnected ||
         commandInProgress ||
-        Boolean(cancelInFlight) ||
-        cooldownActive() ||
         (!retryAvailable && (relayIsActive || doorUiState === "opening"));
-    }
-
-    // A command is followed by a short lockout, so a second tap cannot become a
-    // second command on the same door.
-    function cooldownRemaining() {
-      const left = cooldownUntil - Date.now();
-      return left > 0 ? left : 0;
-    }
-
-    function cooldownActive() {
-      return cooldownRemaining() > 0;
-    }
-
-    function startCooldown() {
-      cooldownUntil = Date.now() + OPEN_COOLDOWN_MS;
-
-      if (cooldownTimer) clearInterval(cooldownTimer);
-
-      cooldownTimer = setInterval(() => {
-        if (!cooldownActive()) {
-          stopCooldown();
-          return;
-        }
-
-        renderDoorUI();
-        updateButtonAvailability();
-      }, 250);
-
-      renderDoorUI();
-      updateButtonAvailability();
-    }
-
-    function stopCooldown() {
-      if (cooldownTimer) {
-        clearInterval(cooldownTimer);
-        cooldownTimer = null;
-      }
-
-      cooldownUntil = 0;
-      renderDoorUI();
-      updateButtonAvailability();
-    }
-
-    // Ends the cycle on the client that issued it. A timed-out command gets no
-    // cooldown: RETRY is a deliberate action, not an accidental second tap.
-    function endCommandCycle(withCooldown) {
-      clearOpenWatchdog();
-      commandInProgress = false;
-      commandIssuer = false;
-      expectingOwnFalse = false;
-
-      if (withCooldown) {
-        startCooldown();
-      }
     }
 
     // --------------------------------------------------
@@ -1915,20 +1806,9 @@ auth.onAuthStateChanged((user) => {
     // --------------------------------------------------
 
     openButton.addEventListener("click", async () => {
-      // A cancel from the previous command may still be going out. Let it
-      // land before anything else is written.
-      if (cancelInFlight) {
-        await cancelInFlight;
-      }
-
-      // One accepted press per cycle: every tap while a command is running,
-      // cooling down or being cleared is ignored.
       if (
         !firebaseConnected ||
-        userBlocked ||
         commandInProgress ||
-        cancelInFlight ||
-        cooldownActive() ||
         doorUiState === "opening" ||
         (relayIsActive && doorUiState !== "noresponse")
       ) {
@@ -1936,8 +1816,7 @@ auth.onAuthStateChanged((user) => {
       }
 
       commandInProgress = true;
-      commandIssuer = true;
-      expectingOwnFalse = false;
+      cancelling = false;
       doorUiState = "opening";
       renderDoorUI();
       updateButtonAvailability();
@@ -1954,7 +1833,6 @@ auth.onAuthStateChanged((user) => {
         // An earlier command may still be sitting in the database. Clear it
         // first so the device sees a real change it can act on.
         if (relayIsActive) {
-          expectingOwnFalse = true;
           await relayRef.set(false);
         }
 
@@ -1964,15 +1842,16 @@ auth.onAuthStateChanged((user) => {
         const elapsed = performance.now() - start;
         showLatency(elapsed);
 
-        // Only the client that sent the command writes the log entry.
-        logOpen();
       } catch (error) {
-        // The command never went out: free the button, no cooldown needed.
-        endCommandCycle(false);
+        clearOpenWatchdog();
+        commandInProgress = false;
         doorUiState = "ready";
         renderDoorUI();
         updateButtonAvailability();
         alert("مش قادرين نبعت أمر الفتح، اتأكد من الاتصال");
+      } finally {
+        commandInProgress = false;
+        updateButtonAvailability();
       }
     });
 
@@ -2004,27 +1883,10 @@ auth.onAuthStateChanged((user) => {
     function renderDoorUI() {
       if (doorUiState === "opening") {
         setOpeningUI(true);
-        return;
-      }
-
-      if (doorUiState === "noresponse") {
+      } else if (doorUiState === "noresponse") {
         setNoResponseUI();
-
-        if (cancelInFlight) {
-          buttonText.textContent = "WAIT";
-          doorState.textContent = "CLEARING";
-        }
-
-        return;
-      }
-
-      setOpeningUI(false);
-
-      // Say on the button itself that it is locked, instead of refusing a tap
-      // with no feedback at all.
-      if (cooldownActive()) {
-        buttonText.textContent = "WAIT " + Math.ceil(cooldownRemaining() / 1000);
-        doorState.textContent = "PLEASE WAIT";
+      } else {
+        setOpeningUI(false);
       }
     }
 
@@ -2034,22 +1896,11 @@ auth.onAuthStateChanged((user) => {
       openWatchdog = setTimeout(() => {
         openWatchdog = null;
 
-        if (!relayIsActive) return;
+        if (!relayIsActive && !commandInProgress) return;
 
-        if (commandIssuer && commandInProgress) {
-          // Our own command got no answer: cancel it and offer a retry.
-          doorUiState = "noresponse";
-          cancelPendingCommand();
-          endCommandCycle(false);
-        } else if (!commandInProgress) {
-          // Somebody else's command, or a stale true left in the database.
-          // Show the same no-response state so RETRY is reachable. Nothing is
-          // written from here.
-          doorUiState = "noresponse";
-        } else {
-          return;
-        }
-
+        commandInProgress = false;
+        doorUiState = "noresponse";
+        cancelPendingCommand();
         renderDoorUI();
         updateButtonAvailability();
       }, OPEN_TIMEOUT_MS);
@@ -2057,25 +1908,14 @@ auth.onAuthStateChanged((user) => {
 
     function cancelPendingCommand() {
       // The device never acknowledged. Clear the command so a device that
-      // reconnects later does not act on a stale true. The promise is kept, so
-      // nothing new can be written until this clear has landed.
-      if (cancelInFlight) return cancelInFlight;
+      // reconnects later does not act on a stale true.
+      cancelling = true;
 
-      const clearing = (async () => {
-        try {
-          await relayRef.set(false);
-        } catch (error) {
-          // A failed clear must never block the cancelled state or a later open.
-        }
-      })();
-
-      cancelInFlight = clearing.then(() => {
-        cancelInFlight = null;
-        renderDoorUI();
-        updateButtonAvailability();
-      });
-
-      return cancelInFlight;
+      try {
+        relayRef.set(false).catch(() => {});
+      } catch (error) {
+        // A failed clear must never block the cancelled state or a later open.
+      }
     }
 
     function clearOpenWatchdog() {
@@ -2194,12 +2034,6 @@ auth.onAuthStateChanged((user) => {
     const newUserEmail = document.getElementById("newUserEmail");
     const addUserMsg = document.getElementById("addUserMsg");
 
-    const addExistingBlock = document.getElementById("addExistingBlock");
-    const existingUidInput = document.getElementById("existingUid");
-    const addExistingButton = document.getElementById("addExistingButton");
-    const addExistingMsg = document.getElementById("addExistingMsg");
-    const existingLinkHost = document.getElementById("existingLinkHost");
-
     const usersList = document.getElementById("usersList");
     const usersMsg = document.getElementById("usersMsg");
     const usersCount = document.getElementById("usersCount");
@@ -2221,7 +2055,6 @@ auth.onAuthStateChanged((user) => {
     let usersCache = {};
     let blockedCache = {};
     let openLog = [];
-    let pendingExistingEmail = "";
 
     // نفس التطبيق بمشروع تاني جواه، عشان إنشاء حساب جديد
     // ميعملش sign out للأدمين من التطبيق الأساسي.
@@ -2730,8 +2563,6 @@ auth.onAuthStateChanged((user) => {
       let createdUid = "";
       let startPassword = "";
 
-      resetExistingBlock();
-
       try {
         const helper = getHelperAuth();
 
@@ -2747,20 +2578,10 @@ auth.onAuthStateChanged((user) => {
       } catch (error) {
         addUserButton.disabled = false;
         addUserButton.textContent = "إضافة";
-
-        if (error && error.code === "auth/email-already-in-use") {
-          // مش طريق مسدود: الحساب موجود، فالطريق هو ضيفه للستة بالـ UID.
-          showExistingAccountPath(email);
-          return;
-        }
-
         addUserMsg.textContent = getFriendlyAdminError(error);
         addUserMsg.classList.add("err");
         return;
       }
-
-      let listError = null;
-      let resetError = null;
 
       try {
         await usersRef.child(createdUid).set({
@@ -2769,152 +2590,29 @@ auth.onAuthStateChanged((user) => {
           createdBy: auth.currentUser ? auth.currentUser.email : ""
         });
       } catch (error) {
-        listError = error;
+        addUserMsg.textContent =
+          "اتعمل الحساب " + email + " بس مش قادرين نضيفه للقائمة. جرّب تحديث الصفحة.";
+        addUserMsg.classList.add("err");
       }
 
       try {
         await auth.sendPasswordResetEmail(email);
-      } catch (error) {
-        resetError = error;
-      }
 
-      // رسالة واحدة بس، عشان الخطأ ميتكتبش فوقه نجاح.
-      if (listError) {
-        addUserMsg.textContent =
-          "اتعمل الحساب " + email + " بباسورد " + startPassword +
-          "، بس مش قادرين نضيفه للستة (" +
-          ((listError && (listError.code || listError.message)) || "خطأ") +
-          "). جرّب تحديث الصفحة، ولو لسه، ضيفه من فايربيز.";
-        addUserMsg.className = "admin-msg err";
-      } else if (resetError) {
-        addUserMsg.textContent =
-          "تمت إضافة " + email + " للستة. الباسورد المبدئي " + startPassword +
-          "، بس إيميل تغيير كلمة السر مبعتش (" +
-          ((resetError && (resetError.code || resetError.message)) || "خطأ") +
-          "). جرّب تبعته تاني بعد شوية.";
-        addUserMsg.className = "admin-msg err";
-      } else {
         addUserMsg.textContent =
           "تمت إضافة " + email + ". الباسورد المبدئي " + startPassword +
           "، وبعتنا إيميل من فايربيز يظبط منه كلمة السر.";
         addUserMsg.className = "admin-msg ok";
 
         newUserEmail.value = "";
+      } catch (error) {
+        addUserMsg.textContent =
+          "اتعمل الحساب " + email + " بباسورد " + startPassword +
+          "، بس إيميل تغيير كلمة السر مبعتش. جرّب تبعته تاني بعد شوية.";
+        addUserMsg.className = "admin-msg err";
       }
 
       addUserButton.disabled = false;
       addUserButton.textContent = "إضافة";
-    });
-
-    // ---- add an account that already exists in Authentication ----
-    // فايربيز بيرفض نعمل حساب جديد بنفس الإيميل. في الحالة دي بنوفر طريق
-    // تاني: نجيب الـ UID من الكونسول ونضيفه للستة، بدل ما نبقى في طريق مسدود.
-
-    function findUserRowByEmail(email) {
-      const target = String(email || "").trim().toLowerCase();
-
-      if (!target) return "";
-
-      const uids = Object.keys(usersCache || {});
-
-      for (let i = 0; i < uids.length; i += 1) {
-        const row = usersCache[uids[i]] || {};
-
-        if (String(row.email || "").trim().toLowerCase() === target) {
-          return uids[i];
-        }
-      }
-
-      return "";
-    }
-
-    function resetExistingBlock() {
-      pendingExistingEmail = "";
-      addExistingBlock.classList.add("hidden");
-      existingUidInput.value = "";
-      addExistingMsg.textContent = "";
-      addExistingMsg.className = "admin-msg";
-      existingLinkHost.textContent = "";
-    }
-
-    function showExistingAccountPath(email) {
-      pendingExistingEmail = email;
-
-      addExistingMsg.textContent = "";
-      addExistingMsg.className = "admin-msg";
-      existingUidInput.value = "";
-      existingLinkHost.textContent = "";
-      existingLinkHost.appendChild(buildFirebaseLink(email));
-
-      const existingUid = findUserRowByEmail(email);
-
-      if (existingUid) {
-        addExistingBlock.classList.add("hidden");
-        addUserMsg.textContent =
-          "الحساب " + email + " موجود في الستة أصلًا. لو مش قادر يفتح الباب، " +
-          "شوف قسم المحجوبين تحت.";
-        addUserMsg.className = "admin-msg err";
-        return;
-      }
-
-      addExistingBlock.classList.remove("hidden");
-      addUserMsg.textContent =
-        "الإيميل " + email + " متسجل قبل كدة في فايربيز، بس مش في الستة — " +
-        "يعني مش هيقدر يفتح الباب. افتح فايربيز من اللينك تحت (بياخد الإيميل " +
-        "على الكليبورد)، خد الـ UID من صفحة المستخدمين، والزقه هنا.";
-      addUserMsg.className = "admin-msg err";
-    }
-
-    addExistingButton.addEventListener("click", async () => {
-      const uid = existingUidInput.value.trim();
-      const email = pendingExistingEmail;
-
-      addExistingMsg.className = "admin-msg";
-      addExistingMsg.textContent = "";
-
-      if (!uid) {
-        addExistingMsg.textContent = "لزق الـ UID الأول (من صفحة المستخدمين في فايربيز).";
-        addExistingMsg.classList.add("err");
-        return;
-      }
-
-      if (!email) {
-        addExistingMsg.textContent =
-          "اكتب الإيميل تاني في خانة إضافة مستخدم، وبعدها دوّر على الـ UID.";
-        addExistingMsg.classList.add("err");
-        return;
-      }
-
-      addExistingButton.disabled = true;
-      addExistingButton.textContent = "بنضيف...";
-
-      try {
-        await usersRef.child(uid).set({
-          email: email,
-          createdAt: firebase.database.ServerValue.TIMESTAMP,
-          createdBy: auth.currentUser ? auth.currentUser.email : ""
-        });
-
-        addExistingMsg.textContent =
-          "اتضاف " + email + " للستة. لو الباسورد مش معاه، ابعتله إيميل تغيير " +
-          "كلمة السر من فايربيز.";
-        addExistingMsg.className = "admin-msg ok";
-
-        existingUidInput.value = "";
-        pendingExistingEmail = "";
-        addUserMsg.textContent = "";
-        addUserMsg.className = "admin-msg";
-
-        refreshFromFirebase();
-      } catch (error) {
-        addExistingMsg.textContent =
-          "معرفتش أضيفه للستة: " +
-          ((error && (error.code || error.message)) || "خطأ");
-        addExistingMsg.classList.add("err");
-      } finally {
-        addExistingButton.disabled = false;
-        addExistingButton.textContent = "ضيفه للستة";
-      }
     });
 
     function getFriendlyAdminError(error) {
@@ -3034,4 +2732,3 @@ auth.onAuthStateChanged((user) => {
   </script>
 </body>
 </html>
-
