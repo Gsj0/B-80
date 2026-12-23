@@ -1580,7 +1580,7 @@
     // itself. The page never waits for the ESP32 to answer. This one number
     // must stay comfortably longer than the interval at which the ESP32 reads
     // relay1, or the device misses the command and the door never opens.
-    const RELAY_PULSE_MS = 2000;
+    const RELAY_PULSE_MS = 1500;
 
     // How long the OPENED line stays on screen before the panel goes back to
     // plain READY.
