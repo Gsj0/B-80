@@ -451,6 +451,17 @@
       text-shadow: 0 0 18px rgba(0, 245, 160, 0.5);
     }
 
+    /* The ESP32 wrote false itself: the command was handled. */
+    .door-state.confirmed {
+      color: var(--green);
+      text-shadow: 0 0 18px rgba(0, 245, 160, 0.5);
+    }
+
+    /* The page cleared the command, the device never answered. */
+    .door-state.unconfirmed {
+      color: #ffb020;
+    }
+
     /* Info strip */
     .info-strip {
       width: min(100%, 650px);
@@ -1570,17 +1581,34 @@
     // Firebase reports "not connected" for a moment while it dials.
     const CONNECT_GRACE_MS = 3000;
 
-    // How long we wait for the device to release the relay before calling it dead.
-    const OPEN_TIMEOUT_MS = 15000;
+    // The door pulse: how long relay1 stays true before the page releases it
+    // itself. The page never waits for the ESP32 to answer. This one number
+    // must stay comfortably longer than the interval at which the ESP32 reads
+    // relay1, or the device misses the command and the door never opens.
+    const RELAY_PULSE_MS = 2000;
+
+    // How long the result line (OPENED / SENT - NOT CONFIRMED) stays on screen
+    // before the panel goes back to plain READY.
+    const RESULT_HOLD_MS = 2500;
 
     let offlineConfirmed = false;
     let connectGraceTimer = null;
-    let openWatchdog = null;
+    let pulseTimer = null;
+    let resultTimer = null;
+    let doorResult = null; // null | { text, cls }
     let doorUiState = "ready"; // ready | opening | noresponse
 
     let historyLoggedThisCycle = false;
     let relayInitialised = false;
-    let cancelling = false;
+    // A command is on the server and the page has not released it yet.
+    let pulseArmed = false;
+    // The page has already written false for this command.
+    let resetIssued = false;
+    // Clears this page wrote whose echo has not come back yet. Any false that
+    // is not one of these came from the device.
+    let pendingOwnFalse = 0;
+    // The device wrote false before we did: it handled the command.
+    let deviceAckThisCycle = false;
 
     // Admin panel state
     let isAdmin = false;
@@ -1648,6 +1676,7 @@ auth.onAuthStateChanged((user) => {
     }
 
     watchOwnAccess(user.uid);
+    startRelayListener();
 
     loginScreen.classList.add("hidden");
     dashboard.classList.remove("hidden");
@@ -1659,13 +1688,18 @@ auth.onAuthStateChanged((user) => {
     isAdmin = false;
     adminButton.classList.add("hidden");
     stopWatchingOwnAccess();
+    stopRelayListener();
     showDoorView();
 
     loginScreen.classList.remove("hidden");
     dashboard.classList.add("hidden");
 
-    clearOpenWatchdog();
+    clearPulseTimer();
+    clearDoorResult();
     commandInProgress = false;
+    pulseArmed = false;
+    resetIssued = false;
+    pendingOwnFalse = 0;
     relayIsActive = false;
     doorUiState = "ready";
     renderDoorUI();
@@ -1748,13 +1782,24 @@ auth.onAuthStateChanged((user) => {
     // Relay status listener
     // --------------------------------------------------
 
-    relayRef.on("value", (snapshot) => {
+    function handleRelayValue(snapshot) {
       relayIsActive = snapshot.val() === true;
 
       const firstSnapshot = !relayInitialised;
       relayInitialised = true;
 
       if (relayIsActive) {
+        if (firstSnapshot && !commandInProgress) {
+          // relay1 was already true when this page loaded: a command left
+          // behind by a closed tab or by another phone. Nothing is going to
+          // release it for us, so clear it instead of holding the door open.
+          clearRelay().catch(() => {});
+          doorUiState = "ready";
+          renderDoorUI();
+          updateButtonAvailability();
+          return;
+        }
+
         if (doorUiState !== "noresponse") {
           doorUiState = "opening";
         }
@@ -1765,29 +1810,43 @@ auth.onAuthStateChanged((user) => {
           historyLoggedThisCycle = true;
           logOpen();
         }
-
-        startOpenWatchdog();
       } else {
-        // The device released the relay (or was never holding it).
-        // Always come back to READY here, even while a command is still
-        // in flight: that check is what used to leave the screen on OPENING.
-        clearOpenWatchdog();
-        commandInProgress = false;
         historyLoggedThisCycle = false;
 
-        if (cancelling) {
-          // This false is our own cancel coming back. Stay on the cancelled
-          // state instead of falling through to READY.
-          cancelling = false;
-          doorUiState = "noresponse";
-        } else {
+        if (!firstSnapshot && pendingOwnFalse > 0) {
+          // One of this page's own clears coming back, not the device.
+          pendingOwnFalse = Math.max(0, pendingOwnFalse - 1);
+        } else if (!firstSnapshot && pulseArmed && !resetIssued) {
+          // Nothing of ours wrote this false, so the device did: it took the
+          // command. That is the only confirmation we can get.
+          deviceAckThisCycle = true;
+          finishCommand(true);
+        } else if (!commandInProgress && doorUiState !== "noresponse") {
+          // The device released the relay (or was never holding it).
           doorUiState = "ready";
         }
       }
 
       renderDoorUI();
       updateButtonAvailability();
-    });
+    }
+
+    let relayListenerAttached = false;
+
+    // The relay listener is attached only once someone is signed in. Attached
+    // before sign-in it can be denied by the database rules and then never
+    // deliver another value, which would hide every answer from the device.
+    function startRelayListener() {
+      if (relayListenerAttached) return;
+      relayListenerAttached = true;
+      relayRef.on("value", handleRelayValue);
+    }
+
+    function stopRelayListener() {
+      if (!relayListenerAttached) return;
+      relayListenerAttached = false;
+      relayRef.off("value", handleRelayValue);
+    }
 
     function updateButtonAvailability() {
       // After a timeout the device is not answering, so a retry stays possible
@@ -1815,12 +1874,15 @@ auth.onAuthStateChanged((user) => {
         return;
       }
 
+      clearDoorResult();
       commandInProgress = true;
-      cancelling = false;
+      pulseArmed = false;
+      resetIssued = false;
+      deviceAckThisCycle = false;
+      pendingOwnFalse = 0;
       doorUiState = "opening";
       renderDoorUI();
       updateButtonAvailability();
-      startOpenWatchdog();
 
      lastCommand.textContent = new Date().toLocaleTimeString(
 		"en-US",
@@ -1830,11 +1892,14 @@ auth.onAuthStateChanged((user) => {
       try {
         const start = performance.now();
 
-        // An earlier command may still be sitting in the database. Clear it
-        // first so the device sees a real change it can act on.
-        if (relayIsActive) {
-          await relayRef.set(false);
-        }
+        // Always clear first. The page cannot fully trust its own idea of the
+        // current value, and the device only reacts to a real false -> true
+        // change, so every press starts from false.
+        await clearRelay();
+
+        // Arm before the true goes out, so any false that arrives while the
+        // command is in flight can only be the device's.
+        pulseArmed = true;
 
         // Send the open command to the ESP32
         await relayRef.set(true);
@@ -1842,20 +1907,29 @@ auth.onAuthStateChanged((user) => {
         const elapsed = performance.now() - start;
         showLatency(elapsed);
 
+        // The command is on the server, so the page starts its own clock and
+        // releases relay1 itself after RELAY_PULSE_MS, whether or not the
+        // ESP32 ever answers.
+        pulseTimer = setTimeout(releaseRelay, RELAY_PULSE_MS);
+
       } catch (error) {
-        clearOpenWatchdog();
+        clearPulseTimer();
+        pulseArmed = false;
         commandInProgress = false;
         doorUiState = "ready";
         renderDoorUI();
         updateButtonAvailability();
         alert("مش قادرين نبعت أمر الفتح، اتأكد من الاتصال");
       } finally {
-        commandInProgress = false;
+        // commandInProgress stays true through the pulse window: that is what
+        // keeps the button disabled and a second press out.
         updateButtonAvailability();
       }
     });
 
     function setOpeningUI(isOpening) {
+      doorState.classList.remove("confirmed", "unconfirmed");
+
       if (isOpening) {
         openButton.classList.add("opening");
         doorStage.classList.add("opening");
@@ -1871,13 +1945,14 @@ auth.onAuthStateChanged((user) => {
       }
     }
 
-    // The device never answered: say so instead of spinning forever.
+    // The page could not clear relay1: say so instead of pretending the
+    // command is over. RETRY clears the stale command before sending again.
     function setNoResponseUI() {
       openButton.classList.remove("opening");
       doorStage.classList.remove("opening");
       buttonText.textContent = "RETRY";
-      doorState.textContent = "CANCELLED";
-      doorState.classList.remove("opening");
+      doorState.textContent = "NOT CLEARED";
+      doorState.classList.remove("opening", "confirmed", "unconfirmed");
     }
 
     function renderDoorUI() {
@@ -1887,42 +1962,110 @@ auth.onAuthStateChanged((user) => {
         setNoResponseUI();
       } else {
         setOpeningUI(false);
+
+        if (doorResult) {
+          // Keep the result line (OPENED / SENT - NOT CONFIRMED) while its
+          // hold timer runs, even though the button is already back to OPEN.
+          doorState.textContent = doorResult.text;
+          doorState.classList.add(doorResult.cls);
+        }
       }
     }
 
-    function startOpenWatchdog() {
-      if (openWatchdog) return;
-
-      openWatchdog = setTimeout(() => {
-        openWatchdog = null;
-
-        if (!relayIsActive && !commandInProgress) return;
-
-        commandInProgress = false;
-        doorUiState = "noresponse";
-        cancelPendingCommand();
-        renderDoorUI();
-        updateButtonAvailability();
-      }, OPEN_TIMEOUT_MS);
+    // Every clear this page writes goes through here, so its echo can be told
+    // apart from a false the device writes. A write that does not change the
+    // value produces no echo, so only a real change is counted.
+    function clearRelay() {
+      if (relayIsActive) {
+        pendingOwnFalse += 1;
+      }
+      return relayRef.set(false);
     }
 
-    function cancelPendingCommand() {
-      // The device never acknowledged. Clear the command so a device that
-      // reconnects later does not act on a stale true.
-      cancelling = true;
+    function clearPulseTimer() {
+      if (pulseTimer) {
+        clearTimeout(pulseTimer);
+        pulseTimer = null;
+      }
+    }
+
+    // The page releases the relay itself when the window closes. It never
+    // waits for the device, so a silent ESP32 can no longer hold the door.
+    async function releaseRelay() {
+      pulseTimer = null;
+      resetIssued = true;
+
+      let cleared = false;
 
       try {
-        relayRef.set(false).catch(() => {});
+        await clearRelay();
+        cleared = true;
       } catch (error) {
-        // A failed clear must never block the cancelled state or a later open.
+        try {
+          // One retry: a true left behind in the database is the one thing
+          // that can still open the door late.
+          await clearRelay();
+          cleared = true;
+        } catch (retryError) {
+          cleared = false;
+        }
+      }
+
+      finishCommand(deviceAckThisCycle, cleared);
+    }
+
+    // End the command window and put an honest result on screen.
+    function finishCommand(confirmed, cleared = true) {
+      clearPulseTimer();
+      pulseArmed = false;
+      commandInProgress = false;
+
+      if (!cleared) {
+        // relay1 may still be true, so the door may still open late. Say so
+        // and offer RETRY, which clears the stale command first.
+        doorUiState = "noresponse";
+        renderDoorUI();
+        updateButtonAvailability();
+        return;
+      }
+
+      doorUiState = "ready";
+      renderDoorUI();
+      updateButtonAvailability();
+
+      if (confirmed) {
+        // The ESP32 wrote false itself: it took the command.
+        showDoorResult("OPENED", "confirmed");
+      } else {
+        // The page cleared the command, but the device never answered.
+        showDoorResult("SENT - NOT CONFIRMED", "unconfirmed");
       }
     }
 
-    function clearOpenWatchdog() {
-      if (openWatchdog) {
-        clearTimeout(openWatchdog);
-        openWatchdog = null;
+    function showDoorResult(text, cls) {
+      if (resultTimer) clearTimeout(resultTimer);
+
+      doorResult = { text, cls };
+      doorState.classList.remove("opening", "confirmed", "unconfirmed");
+      doorState.textContent = text;
+      doorState.classList.add(cls);
+
+      resultTimer = setTimeout(() => {
+        resultTimer = null;
+        doorResult = null;
+        doorState.classList.remove("confirmed", "unconfirmed");
+        renderDoorUI();
+      }, RESULT_HOLD_MS);
+    }
+
+    function clearDoorResult() {
+      if (resultTimer) {
+        clearTimeout(resultTimer);
+        resultTimer = null;
       }
+
+      doorResult = null;
+      doorState.classList.remove("confirmed", "unconfirmed");
     }
 
     // --------------------------------------------------
