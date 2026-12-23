@@ -457,11 +457,6 @@
       text-shadow: 0 0 18px rgba(0, 245, 160, 0.5);
     }
 
-    /* The page cleared the command, the device never answered. */
-    .door-state.unconfirmed {
-      color: #ffb020;
-    }
-
     /* Info strip */
     .info-strip {
       width: min(100%, 650px);
@@ -1587,8 +1582,8 @@
     // relay1, or the device misses the command and the door never opens.
     const RELAY_PULSE_MS = 2000;
 
-    // How long the result line (OPENED / SENT - NOT CONFIRMED) stays on screen
-    // before the panel goes back to plain READY.
+    // How long the OPENED line stays on screen before the panel goes back to
+    // plain READY.
     const RESULT_HOLD_MS = 2500;
 
     let offlineConfirmed = false;
@@ -1964,8 +1959,8 @@ auth.onAuthStateChanged((user) => {
         setOpeningUI(false);
 
         if (doorResult) {
-          // Keep the result line (OPENED / SENT - NOT CONFIRMED) while its
-          // hold timer runs, even though the button is already back to OPEN.
+          // Keep the OPENED line while its hold timer runs, even though the
+          // button is already back to OPEN.
           doorState.textContent = doorResult.text;
           doorState.classList.add(doorResult.cls);
         }
@@ -2034,11 +2029,10 @@ auth.onAuthStateChanged((user) => {
       updateButtonAvailability();
 
       if (confirmed) {
-        // The ESP32 wrote false itself: it took the command.
+        // The ESP32 wrote false itself: it took the command. That is a real
+        // signal, so it is the one result worth showing. Without it the panel
+        // just goes back to READY.
         showDoorResult("OPENED", "confirmed");
-      } else {
-        // The page cleared the command, but the device never answered.
-        showDoorResult("SENT - NOT CONFIRMED", "unconfirmed");
       }
     }
 
